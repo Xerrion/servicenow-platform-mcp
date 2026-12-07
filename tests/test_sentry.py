@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sentry_sdk import Client
 
-
 import servicenow_mcp.sentry as sentry_mod
 from servicenow_mcp.capabilities.contracts import CapabilityResult
 from servicenow_mcp.sentry import (

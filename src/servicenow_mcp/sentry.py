@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from sentry_sdk.types import Event, Hint
+    from sentry_sdk.types import DataCollectionUserOptions, Event, Hint
 
     from servicenow_mcp.config import Settings
 
@@ -70,6 +70,22 @@ MCPIntegration, _HAS_MCP_INTEGRATION = _load_mcp_integration()
 
 _initialized: bool = False
 
+# SDK 3 enables several payload sources by default. Keep request and tool
+# evidence restricted to the diagnostics explicitly recorded by this server.
+_DATA_COLLECTION: DataCollectionUserOptions = {
+    "user_info": False,
+    "stack_frame_variables": False,
+    "http_bodies": [],
+    "http_headers": {"request": {"mode": "off"}},
+    "cookies": {"mode": "off"},
+    "url_query_params": {"mode": "off"},
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+    "queues": False,
+}
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -111,12 +127,10 @@ def setup_sentry(settings: Settings) -> None:
         dsn=dsn,
         environment=environment,
         release=_RELEASE,
-        data_collection={"user_info": False},
-        include_local_variables=False,
+        data_collection=_DATA_COLLECTION,
         disabled_integrations=[StdlibIntegration()],
         integrations=integrations,
         traces_sample_rate=0.1,
-        profiles_sample_rate=None,
         max_breadcrumbs=50,
     )
 

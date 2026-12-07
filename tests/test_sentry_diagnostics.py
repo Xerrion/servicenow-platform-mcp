@@ -55,8 +55,7 @@ def sentry_events(monkeypatch: pytest.MonkeyPatch) -> Generator[list[dict[str, A
         transport=transport,
         default_integrations=False,
         auto_enabling_integrations=False,
-        data_collection={"user_info": False},
-        include_local_variables=False,
+        data_collection=sentry_mod._DATA_COLLECTION,
         traces_sample_rate=0,
         max_breadcrumbs=50,
     )

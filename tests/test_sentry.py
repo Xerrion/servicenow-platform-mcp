@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sentry_sdk import Client
 
 import servicenow_mcp.sentry as sentry_mod
 from servicenow_mcp.capabilities.contracts import CapabilityResult
@@ -84,15 +85,32 @@ class TestSetupSentry:
         call_kwargs = mock_init.call_args[1]
         assert call_kwargs["dsn"] == "https://key@sentry.io/123"
         assert call_kwargs["environment"] == "staging"
-        assert call_kwargs["data_collection"]["user_info"] is False
-        assert call_kwargs["include_local_variables"] is False
+        # Run production options through the real SDK without a network transport.
+        client = Client(
+            **(
+                call_kwargs
+                | {
+                    "dsn": "",
+                    "default_integrations": False,
+                    "auto_enabling_integrations": False,
+                }
+            )
+        )
+        try:
+            collection = client.options["data_collection"]
+            assert collection["user_info"] is False
+            assert collection["stack_frame_variables"] is False
+            assert collection["http_bodies"] == []
+            assert collection["mcp"] == {"inputs": False, "outputs": False}
+            assert collection["url_query_params"]["mode"] == "off"
+        finally:
+            client.close(timeout=0)
         assert [
             integration.identifier
             for integration in call_kwargs["disabled_integrations"]
         ] == ["stdlib"]
         assert call_kwargs["integrations"] == []
         assert call_kwargs["traces_sample_rate"] == pytest.approx(0.1)
-        assert call_kwargs["profiles_sample_rate"] is None
         assert call_kwargs["max_breadcrumbs"] == 50
 
     def test_falls_back_to_servicenow_env(self) -> None:

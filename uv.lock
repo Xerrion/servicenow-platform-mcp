@@ -799,7 +799,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "pywin32", marker = "python_full_version >= '3.15' and sys_platform == 'win32'", specifier = ">=312" },
     { name = "rpds-py", marker = "python_full_version >= '3.15'", specifier = ">=2026.9.1" },
-    { name = "sentry-sdk", specifier = ">=2.72.0" },
+    { name = "sentry-sdk", specifier = ">=3.0.2,<4" },
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]

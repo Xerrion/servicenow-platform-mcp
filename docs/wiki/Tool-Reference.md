@@ -131,8 +131,10 @@ History tables vary between instances. If the history columns cannot be
 verified, `trace` still returns the contexts, sets `history_available` to
 `false` and warns that steps are missing. A missing or hidden row is not proof
 that a record does not exist. Use `since` (`YYYY-MM-DD HH:mm:ss`, UTC) where a
-table requires a date filter. `limit` and `offset` apply to each section, and
-`truncation` names the offset to continue from.
+table requires a date filter. For `inspect`, `limit` and `offset` apply to each
+section. For `trace`, they apply to the history only: every call lists all
+contexts up to the server row limit. `truncation` names the offset to continue
+from.
 
 Arguments for `workflow`:
 

@@ -76,12 +76,20 @@ async def _contexts(read: Reader, record: str) -> list[dict[str, Any]]:
         ServiceNowQuery().equals("table", RECORD).equals("id", record).build(),
         read.created,
     )
-    rows = await read.page(
-        "contexts",
+    # Contexts scope the history, so the caller's history page must not move them.
+    cap = read.settings.max_row_limit
+    rows, total = await read.rows(
         CONTEXT,
         f"{query}^ORDERBYsys_id",
         ["sys_id", *_CONTEXT_COLUMNS, *extra],
+        cap,
     )
+    if total > len(rows) or (not total and len(rows) == cap):
+        reason = "row_limit" if len(rows) == cap else "incomplete_visibility"
+        read.truncation["contexts"] = {"reason": reason}
+        read.warn(
+            "contexts: not all contexts were read; history covers only the listed ones."
+        )
     contexts = []
     for row in rows:
         sys_id = ref(row.get("sys_id"))

@@ -67,7 +67,7 @@ def register_tools(
                 "ge": 1,
             },
             "offset": {
-                "description": "Rows to skip in each paged section. Use a next_offset from truncation. The default is 0.",
+                "description": "Rows to skip in each paged section; for trace, history only. Use a next_offset from truncation. The default is 0.",
                 "ge": 0,
             },
         }

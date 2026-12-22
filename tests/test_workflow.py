@@ -1051,6 +1051,14 @@ async def test_sections_page_by_limit_and_offset(settings: Settings) -> None:
     assert trace["truncation"]["history"]["next_offset"] == 2
 
 
+async def test_trace_history_pages_keep_the_same_contexts(settings: Settings) -> None:
+    first = await _call(settings, action="trace", record=NUMBER, limit=2)
+    second = await _call(settings, action="trace", record=NUMBER, limit=2, offset=2)
+    assert [row["activity"] for row in second["data"]["history"]] == [O3]
+    assert second["data"]["contexts"] == first["data"]["contexts"]
+    assert not second.get("truncation")
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

@@ -19,7 +19,7 @@ async def transitions(
 ) -> list[dict[str, Any]]:
     """Read transitions whose source activity belongs to the version.
 
-    A paged read uses the caller's offset; otherwise the first `limit` rows are read.
+    A paged read uses the caller's limit and offset; otherwise the server row limit applies.
     """
     await read.verify(ACTIVITY, ("workflow_version",))
     await read.verify(TRANSITION, ("from", "to", "condition"))
@@ -32,10 +32,11 @@ async def transitions(
     if paged:
         rows = await read.page(section, TRANSITION, query, _FIELDS)
     else:
-        rows, total = await read.rows(TRANSITION, query, _FIELDS, read.limit)
-        if total > len(rows) or (not total and len(rows) == read.limit):
-            read.truncation[section] = {"reason": "page_limit"}
-            read.warn(f"{section}: more transitions exist than limit.")
+        cap = read.settings.max_row_limit
+        rows, total = await read.rows(TRANSITION, query, _FIELDS, cap)
+        if total > len(rows) or (not total and len(rows) == cap):
+            read.truncation[section] = {"reason": "row_limit"}
+            read.warn(f"{section}: more transitions exist than the server row limit.")
     links = [
         (sys_id, source, target, ref(row.get("condition")))
         for row in rows

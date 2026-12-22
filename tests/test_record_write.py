@@ -793,7 +793,13 @@ class TestRecordVerification:
 
         from tests.helpers import register_changes
 
-        types = {"active": "boolean", "caller_id": "reference"}
+        types = {
+            "active": "boolean",
+            "caller_id": "reference",
+            "order": "integer",
+            "u_amount": "decimal",
+            "u_ratio": "float",
+        }
         http_mock.get(f"{BASE_URL}/api/now/table/sys_db_object").respond(
             200, json={"result": [{"super_class.name": ""}]}
         )
@@ -867,6 +873,45 @@ class TestRecordVerification:
             },
         )
         assert verification == {"status": "verified", "fields": {}}
+
+    @pytest.mark.parametrize(
+        "submitted,stored",
+        [
+            ({"order": 100}, {"order": "100"}),
+            ({"order": "007"}, {"order": "7"}),
+            ({"u_amount": 1.5}, {"u_amount": "1.50"}),
+            ({"u_amount": "2.00"}, {"u_amount": "2"}),
+            ({"u_ratio": 1e-7}, {"u_ratio": "0.0000001"}),
+        ],
+    )
+    async def test_verifies_dictionary_number_encodings(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        submitted: dict[str, Any],
+        stored: dict[str, Any],
+    ) -> None:
+        verification = await self._apply_update(
+            settings, auth_provider, submitted, stored
+        )
+        assert verification == {"status": "verified", "fields": {}}
+
+    async def test_changed_numbers_and_numeric_text_stay_mismatched(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {"order": 100, "u_amount": "1.5", "name": "1.50"},
+            {"order": "10", "u_amount": "", "name": "1.5"},
+        )
+        changed = {"status": "mismatch", "reason": "value_changed"}
+        truncated = {"status": "mismatch", "reason": "possible_truncation"}
+        assert verification["fields"] == {
+            "order": changed,
+            "u_amount": changed,
+            "name": truncated,
+        }
 
     async def test_non_reference_objects_with_matching_value_remain_unverified(
         self, settings: Settings, auth_provider: OAuthPKCEProvider

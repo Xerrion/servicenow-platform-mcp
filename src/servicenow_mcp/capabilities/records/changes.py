@@ -11,7 +11,7 @@ from servicenow_mcp.capabilities.records._record_helpers import (
     _build_update_diff,
     _check_mandatory_fields,
 )
-from servicenow_mcp.capabilities.records.comparison import stored_value
+from servicenow_mcp.capabilities.records.comparison import NUMERIC_TYPES, stored_value
 from servicenow_mcp.capabilities.records.text_diff import text_diff
 from servicenow_mcp.capabilities.update_set import capture, context
 from servicenow_mcp.errors import NotFoundError, ServiceNowMCPError
@@ -165,7 +165,8 @@ def _field_differences(
             differences[name] = {"status": "unverified", "reason": "not_visible"}
         elif type(expected) is not type(actual) or expected != actual:
             truncated = (
-                isinstance(expected, str)
+                internal_type not in NUMERIC_TYPES
+                and isinstance(expected, str)
                 and isinstance(actual, str)
                 and actual != ""
                 and expected.startswith(actual)

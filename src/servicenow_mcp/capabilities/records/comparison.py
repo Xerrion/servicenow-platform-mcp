@@ -1,11 +1,18 @@
 """Compare stored field values without returning the values themselves."""
 
+import re
+from decimal import Decimal
 from hashlib import sha256
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from servicenow_mcp.policy import MASK_VALUE, is_sensitive_field
+
+NUMERIC_TYPES: Final[frozenset[str]] = frozenset(
+    {"integer", "longint", "decimal", "float", "percent_complete"}
+)
+_PLAIN_NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 
 
 class FieldFingerprint(BaseModel):
@@ -33,7 +40,7 @@ class ExpectedFingerprint(BaseModel):
 
 
 def stored_value(value: Any, internal_type: str | None) -> Any:
-    """Normalize only dictionary-confirmed references and boolean encodings."""
+    """Normalize only dictionary-confirmed reference, boolean and number encodings."""
     if internal_type == "reference" and isinstance(value, dict):
         value = value.get("value", MASK_VALUE)
     if isinstance(value, dict | list):
@@ -43,7 +50,22 @@ def stored_value(value: Any, internal_type: str | None) -> Any:
             return True
         if value in (0, "0", "false"):
             return False
+    if internal_type in NUMERIC_TYPES:
+        return _canonical_number(value)
     return value
+
+
+def _canonical_number(value: Any) -> Any:
+    """Give one numeric value one text form; ServiceNow returns stored numbers as strings."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return value
+    if isinstance(value, str) and not _PLAIN_NUMBER.fullmatch(value):
+        return value
+    number = Decimal(str(value))
+    if not number.is_finite():
+        return value
+    text = format(number, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def _field_fingerprint(value: Any, internal_type: str) -> FieldFingerprint | None:

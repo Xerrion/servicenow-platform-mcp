@@ -1,7 +1,14 @@
 {
   "packages": {
     ".": {
-      "release-type": "python"
+      "release-type": "python",
+      "extra-files": [
+        {
+          "path": "uv.lock",
+          "type": "toml",
+          "jsonpath": "$.package[?(@.name.value=='servicenow-platform-mcp')].version"
+        }
+      ]
     }
   }
 }

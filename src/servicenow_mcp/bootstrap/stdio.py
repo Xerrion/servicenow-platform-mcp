@@ -15,6 +15,7 @@ from servicenow_mcp.mcp.handlers import tool_handler
 from servicenow_mcp.mcp.inputs import NativeMCPServer
 from servicenow_mcp.mcp.tools import (
     analysis,
+    atf,
     attachment,
     audit,
     changes,
@@ -25,8 +26,11 @@ from servicenow_mcp.mcp.tools import (
     investigate,
     query,
     record_read,
+    record_version,
     resolve_choice,
     service_catalog,
+    update_set,
+    workflow,
 )
 from servicenow_mcp.packages import get_package, list_packages
 from servicenow_mcp.platform.client import ServiceNowClientFactory
@@ -69,6 +73,7 @@ def create_mcp_server(settings: Settings | None = None) -> NativeMCPServer:
         "record_write": "records",
         "attachment_write": "attachments",
         "service_catalog_write": "catalog",
+        "update_set_write": "update_set",
     }
     coordinator = ChangeCoordinator(
         settings,
@@ -109,6 +114,16 @@ def create_mcp_server(settings: Settings | None = None) -> NativeMCPServer:
         "record_read": lambda: record_read.register_tools(
             server, settings, auth, dictionary, clients
         ),
+        "update_set": lambda: update_set.register_tools(
+            server, settings, auth, dictionary, clients
+        ),
+        "workflow": lambda: workflow.register_tools(
+            server, settings, auth, dictionary, clients
+        ),
+        "record_version": lambda: record_version.register_tools(
+            server, settings, auth, dictionary, clients
+        ),
+        "atf": lambda: atf.register_tools(server, settings, auth, dictionary, clients),
         "describe": lambda: describe.register_tools(
             server, settings, auth, dictionary, clients
         ),

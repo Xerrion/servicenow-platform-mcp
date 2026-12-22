@@ -3,7 +3,7 @@
 import re
 from typing import ClassVar, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from servicenow_mcp.capabilities.contracts import CapabilityError
 from servicenow_mcp.validation import validate_identifier
@@ -82,6 +82,24 @@ class AggregateOperation(BaseModel):
         else:
             validate_identifier(self.field)
         return self
+
+
+class AutoPagination(BaseModel):
+    """Opt-in automatic list pagination across several Table API pages."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True
+    )
+
+    mode: Literal["auto"] = Field(
+        description="auto reads consecutive pages until the range is covered or a limit stops it."
+    )
+    page_size: StrictInt = Field(
+        ge=1, description="Rows requested per page; at most the configured row limit."
+    )
+    max_records: StrictInt = Field(
+        ge=1, le=10000, description="Maximum rows returned across all pages."
+    )
 
 
 class Projection(BaseModel):

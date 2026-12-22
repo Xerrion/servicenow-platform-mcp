@@ -266,6 +266,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -328,6 +376,38 @@
             "operation"
           ],
           "title": "AggregateOperation",
+          "type": "object"
+        },
+        "AutoPagination": {
+          "additionalProperties": false,
+          "description": "Opt-in automatic list pagination across several Table API pages.",
+          "properties": {
+            "mode": {
+              "const": "auto",
+              "description": "auto reads consecutive pages until the range is covered or a limit stops it.",
+              "title": "Mode",
+              "type": "string"
+            },
+            "page_size": {
+              "description": "Rows requested per page; at most the configured row limit.",
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            },
+            "max_records": {
+              "description": "Maximum rows returned across all pages.",
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Max Records",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "mode",
+            "page_size",
+            "max_records"
+          ],
+          "title": "AutoPagination",
           "type": "object"
         },
         "LabelPair": {
@@ -504,6 +584,48 @@
           "default": null,
           "description": "Array of {field,label}; resolves labels and adds stored-value filters.",
           "title": "Resolve Labels"
+        },
+        "reference_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "native",
+                "value"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "native",
+          "description": "native keeps reference objects; value returns the stored sys_id for fields the dictionary types as reference. Not with display_values or aggregate.",
+          "title": "Reference Format"
+        },
+        "include_url": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": false,
+          "description": "Add record_url, the form link on the configured instance, to each record. Not with aggregate.",
+          "title": "Include Url"
+        },
+        "pagination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutoPagination"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "List mode only: {mode:auto,page_size,max_records} reads consecutive pages; check pagination.complete. Not with sys_id, aggregate, group_by, or limit."
         }
       },
       "required": [
@@ -773,6 +895,468 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "query_by_ids": {
+    "input": {
+      "properties": {
+        "table": {
+          "description": "ServiceNow table name, such as incident.",
+          "title": "Table",
+          "type": "string"
+        },
+        "sys_ids": {
+          "description": "Known record sys_ids, 1 to 1000; repeats are removed and records keep this order.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Sys Ids",
+          "type": "array"
+        },
+        "fields": {
+          "description": "Explicit field-name array to return; * is not accepted. sys_id is returned only if listed.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "reference_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "native",
+                "value"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "native",
+          "description": "native keeps reference objects; value returns the stored sys_id for fields the dictionary types as reference.",
+          "title": "Reference Format"
+        },
+        "include_url": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": false,
+          "description": "Add record_url, the form link on the configured instance, to each record.",
+          "title": "Include Url"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "UTC time YYYY-MM-DD HH:mm:ss; adds sys_created_on>= to every batch. Required for tables that require a date filter.",
+          "title": "Since"
+        }
+      },
+      "required": [
+        "table",
+        "sys_ids",
+        "fields"
+      ],
+      "title": "query_by_idsArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -1183,6 +1767,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -1262,6 +1894,36 @@
           "default": null,
           "description": "Field projection array; * returns all masked fields.",
           "title": "Fields"
+        },
+        "reference_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "native",
+                "value"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "native",
+          "description": "native keeps reference objects; value returns the stored sys_id for fields the dictionary types as reference.",
+          "title": "Reference Format"
+        },
+        "include_url": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": false,
+          "description": "Add record_url, the form link on the configured instance, beside sys_id.",
+          "title": "Include Url"
         }
       },
       "required": [
@@ -1531,6 +2193,2394 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "record_fingerprint": {
+    "input": {
+      "$defs": {
+        "ExpectedFingerprint": {
+          "additionalProperties": false,
+          "description": "The identity and selected digests from a previous read.",
+          "properties": {
+            "table": {
+              "title": "Table",
+              "type": "string"
+            },
+            "sys_id": {
+              "title": "Sys Id",
+              "type": "string"
+            },
+            "fields": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z0-9_]+$": {
+                  "$ref": "#/$defs/FieldFingerprint"
+                }
+              },
+              "title": "Fields",
+              "type": "object"
+            }
+          },
+          "required": [
+            "table",
+            "sys_id",
+            "fields"
+          ],
+          "title": "ExpectedFingerprint",
+          "type": "object"
+        },
+        "FieldFingerprint": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "length": {
+              "minimum": 0,
+              "title": "Length",
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "text",
+                "bool",
+                "null"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "length",
+            "type"
+          ],
+          "title": "FieldFingerprint",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "table": {
+          "description": "ServiceNow table name.",
+          "title": "Table",
+          "type": "string"
+        },
+        "sys_id": {
+          "description": "The sys_id of the record to fingerprint.",
+          "title": "Sys Id",
+          "type": "string"
+        },
+        "fields": {
+          "description": "Specify at least one direct field name. Do not repeat names or use wildcards or dot notation.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExpectedFingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For comparison, supply only table, sys_id, and fields from a previous result for the same record."
+        }
+      },
+      "required": [
+        "table",
+        "sys_id",
+        "fields"
+      ],
+      "title": "record_fingerprintArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "update_set": {
+    "input": {
+      "$defs": {
+        "ExpectedDeletion": {
+          "additionalProperties": false,
+          "description": "A record that the release deletes.",
+          "properties": {
+            "table": {
+              "title": "Table",
+              "type": "string"
+            },
+            "sys_id": {
+              "title": "Sys Id",
+              "type": "string"
+            },
+            "action": {
+              "const": "DELETE",
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "sys_id",
+            "action"
+          ],
+          "title": "ExpectedDeletion",
+          "type": "object"
+        },
+        "ExpectedFingerprint": {
+          "additionalProperties": false,
+          "description": "The identity and selected digests from a previous read.",
+          "properties": {
+            "table": {
+              "title": "Table",
+              "type": "string"
+            },
+            "sys_id": {
+              "title": "Sys Id",
+              "type": "string"
+            },
+            "fields": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z0-9_]+$": {
+                  "$ref": "#/$defs/FieldFingerprint"
+                }
+              },
+              "title": "Fields",
+              "type": "object"
+            }
+          },
+          "required": [
+            "table",
+            "sys_id",
+            "fields"
+          ],
+          "title": "ExpectedFingerprint",
+          "type": "object"
+        },
+        "FieldFingerprint": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "length": {
+              "minimum": 0,
+              "title": "Length",
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "text",
+                "bool",
+                "null"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "length",
+            "type"
+          ],
+          "title": "FieldFingerprint",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "action": {
+          "description": "Use current alone to check REST session scope and update set. Unverified means the selection is unknown. Use list or inspect for local sets. Use compare for a page of Customer Updates or verify_capture for one record. Use dependencies for direct references and Script Include candidates of the records in a local set. Use transport_status or preview_problems for an imported set. Use job_status for a job id returned by apply_change after an update_set_preview. Use verify_deployment on the target instance after the last commit of a release.",
+          "enum": [
+            "current",
+            "list",
+            "inspect",
+            "compare",
+            "dependencies",
+            "verify_capture",
+            "transport_status",
+            "preview_problems",
+            "job_status",
+            "verify_deployment"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "sys_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Omit for current, list and verify_deployment. For job_status, supply the job id. Otherwise, supply the sys_id of the local or imported update set.",
+          "title": "Sys Id"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For verify_capture only, supply the table name of the source record.",
+          "title": "Table"
+        },
+        "record_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For verify_capture only, supply the sys_id of the source record, not the Customer Update.",
+          "title": "Record Id"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For compare or verify_capture, specify one or more distinct direct field names. Omit to compare visible script fields.",
+          "title": "Fields"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 20,
+          "description": "Maximum rows per section, subject to the server limit. The default is 20. For dependencies, a row is a Customer Update, not an edge.",
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "description": "Number of rows to skip in each section. The default is 0.",
+          "title": "Offset"
+        },
+        "remote_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For verify_deployment only, supply the sys_ids of all imported sets of the release in the intended commit order. The last set that contains a record supplies its final version.",
+          "title": "Remote Ids"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ExpectedFingerprint"
+                  },
+                  {
+                    "$ref": "#/$defs/ExpectedDeletion"
+                  }
+                ]
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For verify_deployment only, list every record of the release once. For a written record, supply only table, sys_id and fields from record_fingerprint on the source instance. For a deleted record, supply table, sys_id and action DELETE.",
+          "title": "Expected"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "update_setArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "workflow": {
+    "input": {
+      "properties": {
+        "action": {
+          "description": "Use inspect to read one workflow version's activities, transitions and catalog items. Use trace to read the contexts and observed steps of one requested item.",
+          "enum": [
+            "inspect",
+            "trace"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For inspect only: the exact workflow name. Pass name or sys_id, not both.",
+          "title": "Name"
+        },
+        "sys_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For inspect only: the wf_workflow sys_id, for example from an AMBIGUOUS_MATCH candidate.",
+          "title": "Sys Id"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "published",
+          "description": "For inspect only: published (default) or a wf_workflow_version sys_id, for example a workflow_version returned by trace.",
+          "title": "Version"
+        },
+        "include_scripts": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": false,
+          "description": "For inspect only: set true to return the text of dictionary-confirmed script variables. script_references are returned either way. The default is false.",
+          "title": "Include Scripts"
+        },
+        "include_transitions": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": true,
+          "description": "For inspect only: set false to skip transitions. The default is true.",
+          "title": "Include Transitions"
+        },
+        "record": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For trace only: a RITM number or sc_req_item sys_id.",
+          "title": "Record"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For trace only: UTC YYYY-MM-DD HH:mm:ss; read only contexts and history created at or after it. Required when the server's date policy covers wf_context or wf_history.",
+          "title": "Since"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 100,
+          "description": "Maximum rows per section, up to the server limit. The default is 100.",
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "description": "Rows to skip in each paged section; for trace, history only. Use a next_offset from truncation. The default is 0.",
+          "title": "Offset"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "workflowArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "record_version": {
+    "input": {
+      "properties": {
+        "action": {
+          "description": "Use history to list the versions of one record, newest sys_recorded_at first. Use diff to compare two of those versions.",
+          "enum": [
+            "history",
+            "diff"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "table": {
+          "description": "Table of the versioned record, for example sys_script_include.",
+          "title": "Table",
+          "type": "string"
+        },
+        "sys_id": {
+          "description": "The sys_id of the versioned record, not of a version.",
+          "title": "Sys Id",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For diff only: one direct script field. Adds field_diff with a unified diff and added or removed method names. Omit to get field names only.",
+          "title": "Field"
+        },
+        "version_a": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For diff only: the older version sys_id from history.",
+          "title": "Version A"
+        },
+        "version_b": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For diff only: the newer version sys_id from history. Added and removed describe the change from version_a to version_b.",
+          "title": "Version B"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 10,
+          "description": "For history only: maximum versions, up to the server limit. The default is 10.",
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "description": "For history only: versions to skip. Use next_offset from truncation. The default is 0.",
+          "title": "Offset"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "UTC YYYY-MM-DD HH:mm:ss; read only versions with sys_created_on at or after it. Required when the server's date policy covers sys_update_version.",
+          "title": "Since"
+        }
+      },
+      "required": [
+        "action",
+        "table",
+        "sys_id"
+      ],
+      "title": "record_versionArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            }
+          },
+          "title": "Pagination",
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CapabilityResult"
+        },
+        {
+          "$ref": "#/$defs/ErrorResult"
+        }
+      ],
+      "description": "A native structured success or error envelope.",
+      "title": "ToolResult",
+      "type": "object"
+    },
+    "annotations": {
+      "title": null,
+      "read_only_hint": true,
+      "destructive_hint": false,
+      "idempotent_hint": true,
+      "open_world_hint": true
+    }
+  },
+  "atf": {
+    "input": {
+      "properties": {
+        "action": {
+          "description": "Use list_tests to list test definitions, inspect_test to read one definition and its ordered steps, get_result to read the outcome of one execution, and get_step_results to read its steps.",
+          "enum": [
+            "list_tests",
+            "inspect_test",
+            "get_result",
+            "get_step_results"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "sys_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For inspect_test: a sys_atf_test id (definition). For get_result and get_step_results: a sys_atf_test_result id (execution). Do not pass it with list_tests.",
+          "title": "Sys Id"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 20,
+          "description": "Maximum rows, up to the server limit. Not accepted by get_result. The default is 20.",
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "description": "Rows to skip. Use next_offset from truncation. Not accepted by get_result. The default is 0.",
+          "title": "Offset"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "atfArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output": {
+      "$defs": {
+        "CapabilityResult": {
+          "additionalProperties": false,
+          "description": "A result with dynamic platform data and explicit completeness metadata.",
+          "properties": {
+            "status": {
+              "const": "success",
+              "default": "success",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "pagination": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Pagination"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "warnings": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Warnings"
+            },
+            "truncation": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Truncation"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "title": "CapabilityResult",
+          "type": "object"
+        },
+        "ErrorDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Phase"
+            },
+            "operation": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Operation"
+            },
+            "trace_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Trace Id"
+            },
+            "missing_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Fields"
+            },
+            "missing_arguments": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Arguments"
+            },
+            "invalid_fields": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/InvalidField"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Invalid Fields"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/JsonValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outcome"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "ErrorDetail",
+          "type": "object"
+        },
+        "ErrorResult": {
+          "properties": {
+            "status": {
+              "const": "error",
+              "default": "error",
+              "title": "Status",
+              "type": "string"
+            },
+            "data": {
+              "default": null,
+              "title": "Data",
+              "type": "null"
+            },
+            "error": {
+              "$ref": "#/$defs/ErrorDetail"
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "title": "ErrorResult",
+          "type": "object"
+        },
+        "InvalidField": {
+          "additionalProperties": false,
+          "description": "A schema-declared argument name and its expected native type. Never an input value.",
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "expected": {
+              "title": "Expected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "expected"
+          ],
+          "title": "InvalidField",
+          "type": "object"
+        },
+        "JsonValue": {},
+        "Pagination": {
+          "additionalProperties": false,
+          "properties": {
+            "offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Offset"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "total": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -1561,12 +4611,13 @@
     "input": {
       "properties": {
         "action": {
-          "description": "Choose list, get, download, or download_by_name.",
+          "description": "Choose list, get, download, download_by_name, or extract_text (PDF only).",
           "enum": [
             "list",
             "get",
             "download",
-            "download_by_name"
+            "download_by_name",
+            "extract_text"
           ],
           "title": "Action",
           "type": "string"
@@ -1581,7 +4632,7 @@
             }
           ],
           "default": null,
-          "description": "Attachment sys_id for get or download.",
+          "description": "Attachment sys_id for get, download, or extract_text.",
           "title": "Sys Id"
         },
         "table": {
@@ -1622,6 +4673,22 @@
           "default": null,
           "description": "Exact attachment name for download_by_name.",
           "title": "File Name"
+        },
+        "pages": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For extract_text only: unique page numbers in ascending order, starting at 1. The first and last page must be within one range of 20 pages. Omit for pages 1 to 10.",
+          "title": "Pages"
         }
       },
       "required": [
@@ -1891,6 +4958,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -2243,6 +5358,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -2564,6 +5727,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -3099,6 +6310,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -3129,10 +6388,11 @@
     "input": {
       "properties": {
         "action": {
-          "description": "Select ritm_variables, journal_history, or describe.",
+          "description": "Select ritm_variables, journal_history, request_trace, or describe. To see why an item looks stuck: call request_trace with its number; check observations first.",
           "enum": [
             "ritm_variables",
             "journal_history",
+            "request_trace",
             "describe"
           ],
           "title": "Action",
@@ -3148,7 +6408,7 @@
             }
           ],
           "default": null,
-          "description": "Target table for journal_history, such as incident.",
+          "description": "Target table for journal_history, such as incident. For request_trace: sc_request, sc_req_item or sc_task, with sys_id instead of number.",
           "title": "Table"
         },
         "sys_id": {
@@ -3177,7 +6437,7 @@
             }
           ],
           "default": null,
-          "description": "Journal fields: comments, work_notes, or close_notes.",
+          "description": "Journal fields: comments, work_notes, or close_notes. For request_trace only with include journals.",
           "title": "Fields"
         },
         "since": {
@@ -3190,7 +6450,7 @@
             }
           ],
           "default": null,
-          "description": "Journal cutoff date; overrides window_days.",
+          "description": "Cutoff date; overrides window_days for journals. For request_trace also required when the server's date policy covers a table it reads.",
           "format": "date",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
           "title": "Since"
@@ -3218,7 +6478,7 @@
             }
           ],
           "default": null,
-          "description": "Maximum journal rows to return.",
+          "description": "Maximum journal rows to return. For request_trace: rows per section, up to the server limit.",
           "title": "Limit"
         },
         "offset": {
@@ -3231,8 +6491,37 @@
             }
           ],
           "default": 0,
-          "description": "Zero-based journal result offset.",
+          "description": "Zero-based journal result offset. For request_trace: rows to skip in each section; use a next_offset from truncation.",
           "title": "Offset"
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For request_trace only: a REQ, RITM or SCTASK number. Pass number, or table with sys_id.",
+          "title": "Number"
+        },
+        "include": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For request_trace only: sections to read from items, tasks, approvals, variables, journals, attachments, workflow, assets. Default: items, tasks, approvals. For workflow history, call the workflow tool with action trace.",
+          "title": "Include"
         }
       },
       "required": [
@@ -3502,6 +6791,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -3907,6 +7244,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -4356,6 +7741,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -4733,6 +8166,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -5106,6 +8587,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -5181,6 +8710,77 @@
           "default": null,
           "description": "Native field/value object for create/update; include mandatory fields.",
           "title": "Data"
+        },
+        "preview_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "full",
+                "unified_diff"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "full",
+          "description": "The default is full. Only update accepts unified_diff to show changes in visible text fields.",
+          "title": "Preview Format"
+        },
+        "context_lines": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For unified_diff only, set the number of unchanged lines on each side of a change. The default is 3.",
+          "title": "Context Lines"
+        },
+        "expected_scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Supply global or a scope sys_id with expected_update_set. The server must verify both before it writes.",
+          "title": "Expected Scope"
+        },
+        "expected_update_set": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Supply the update set sys_id with expected_scope. The server does not switch the active update set.",
+          "title": "Expected Update Set"
+        },
+        "verify_capture": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": false,
+          "description": "Check update set capture after the write. The server always checks capture when you supply both expectations.",
+          "title": "Verify Capture"
         }
       },
       "required": [
@@ -5451,6 +9051,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -5835,6 +9483,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -6301,6 +9997,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",
@@ -6603,6 +10347,54 @@
               ],
               "default": null,
               "title": "Total"
+            },
+            "pages_read": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pages Read"
+            },
+            "returned": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Returned"
+            },
+            "complete": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Complete"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
             }
           },
           "title": "Pagination",

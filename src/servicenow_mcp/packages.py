@@ -6,6 +6,11 @@ TOOL_GROUPS = frozenset(
         "describe",
         "record_write",
         "record_read",
+        "update_set",
+        "update_set_write",
+        "workflow",
+        "record_version",
+        "atf",
         "attachment",
         "attachment_write",
         "investigate",
@@ -19,13 +24,20 @@ TOOL_GROUPS = frozenset(
         "cmdb",
     },
 )
-CHANGE_GROUPS = frozenset({"record_write", "attachment_write", "service_catalog_write"})
+CHANGE_GROUPS = frozenset(
+    {"record_write", "attachment_write", "service_catalog_write", "update_set_write"}
+)
+# No preset includes update_set_write. Select it by name.
 PACKAGE_REGISTRY: dict[str, list[str]] = {
     "full": [
         "query",
         "describe",
         "record_write",
         "record_read",
+        "update_set",
+        "workflow",
+        "record_version",
+        "atf",
         "attachment",
         "attachment_write",
         "investigate",
@@ -42,6 +54,10 @@ PACKAGE_REGISTRY: dict[str, list[str]] = {
         "query",
         "describe",
         "record_read",
+        "update_set",
+        "workflow",
+        "record_version",
+        "atf",
         "attachment",
         "investigate",
         "resolve_choice",

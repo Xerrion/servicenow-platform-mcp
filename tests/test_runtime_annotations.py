@@ -14,6 +14,7 @@ from servicenow_mcp.capabilities.records._query_parsing import (
     AggregateOperation,
     LabelPair,
 )
+from servicenow_mcp.capabilities.records.comparison import ExpectedFingerprint
 from tests._mock_transport import http_mock
 from tests.helpers import _get_registered_tools
 
@@ -28,7 +29,7 @@ async def test_all_tool_annotations_resolve_at_registration_and_schema_generatio
     server = create_mcp_server(settings)
     functions = {name: tool.fn for name, tool in _get_registered_tools(server).items()}
     tools = {tool.name: tool for tool in await server.list_tools()}
-    assert len(functions) == len(tools) == 17
+    assert functions.keys() == tools.keys()
     for name, function in functions.items():
         original = inspect.unwrap(function)
         signature = inspect.signature(original)
@@ -43,6 +44,8 @@ async def test_all_tool_annotations_resolve_at_registration_and_schema_generatio
     query = get_type_hints(inspect.unwrap(functions["query"]))
     assert query["aggregate"] == list[AggregateOperation] | None
     assert query["resolve_labels"] == list[LabelPair] | None
+    fingerprint = get_type_hints(inspect.unwrap(functions["record_fingerprint"]))
+    assert fingerprint["expected"] == ExpectedFingerprint | None
     assert not http_mock.calls
 
 
@@ -64,15 +67,18 @@ async def test_full_mcp_initialize_list_tools_and_shutdown_without_network(
             initialized = await session.initialize()
             assert initialized.server_info.name == "servicenow-platform-mcp"
             tools = (await session.list_tools()).tools
-            assert len(tools) == 17
-            assert "flow_preview" not in {tool.name for tool in tools}
-            assert "mutation_apply" not in {tool.name for tool in tools}
+            names = {tool.name for tool in tools}
+            assert len(names) == len(tools)
+            assert "flow_preview" not in names
+            assert "mutation_apply" not in names
             assert {
                 "query",
                 "flow",
+                "record_read",
+                "record_fingerprint",
                 "service_catalog_preview",
                 "apply_change",
-            } <= {tool.name for tool in tools}
+            } <= names
             legacy = await session.call_tool(
                 "mutation_apply", {"preview_token": "not-a-token"}
             )

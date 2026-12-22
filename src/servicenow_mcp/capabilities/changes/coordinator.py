@@ -12,10 +12,12 @@ from servicenow_mcp.capabilities.changes.models import (
     ChangePreview,
     RecordCommand,
     StagedChange,
+    UpdateSetCommand,
 )
 from servicenow_mcp.capabilities.changes.store import PreviewTokenStore
 from servicenow_mcp.capabilities.contracts import CapabilityError, CapabilityResult
 from servicenow_mcp.capabilities.records import changes as records
+from servicenow_mcp.capabilities.update_set_transport import changes as transport
 from servicenow_mcp.policy import (
     gate_write,
     production_write_blocked,
@@ -55,6 +57,9 @@ class ChangeCoordinator:
             table = command.table
         elif isinstance(command, CatalogCommand):
             table = catalog.target_table(command)
+        elif isinstance(command, UpdateSetCommand):
+            table = transport.REMOTE_SET
+            transport.require_allowed(command, self.settings)
         else:
             raise CapabilityError(
                 "This change family is not supported.", "CHANGE_DISABLED"
@@ -81,11 +86,12 @@ class ChangeCoordinator:
         self._gate(command)
         await self.auth.get_headers()
         generation = self.auth.authorization_generation
+        capture_before = None
         async with self.clients() as client:
             with require_authorization_generation(generation):
                 if isinstance(command, RecordCommand):
-                    summary, expected = await records.preview(
-                        command, client, self.dictionary
+                    summary, expected, capture_before = await records.preview(
+                        command, client, self.dictionary, self.settings
                     )
                     table = command.table
                 elif isinstance(command, AttachmentCommand):
@@ -99,6 +105,11 @@ class ChangeCoordinator:
                         if command.action == "submit_producer"
                         else catalog.target_table(command)
                     )
+                elif isinstance(command, UpdateSetCommand):
+                    summary, expected = await transport.preview(
+                        command, client, self.clients, self.dictionary, self.settings
+                    )
+                    table = transport.REMOTE_SET
                 else:
                     raise CapabilityError(
                         "This change family is not supported.", "CHANGE_DISABLED"
@@ -111,6 +122,7 @@ class ChangeCoordinator:
                 authorization_generation=generation,
                 fingerprint=expected,
                 owning_table=table,
+                capture_before=capture_before,
             ),
         )
         limitations = [
@@ -124,6 +136,8 @@ class ChangeCoordinator:
                     "Preview cannot predict fulfillment, prices, routing, or all server-side validation.",
                 ],
             )
+        elif isinstance(command, UpdateSetCommand):
+            limitations.extend(transport.LIMITATIONS[command.action])
         data = ChangePreview(
             family=command.family,
             action=command.action,
@@ -145,7 +159,12 @@ class ChangeCoordinator:
             async with self.clients() as client:
                 if isinstance(command, RecordCommand):
                     value = await records.apply(
-                        command, staged.fingerprint, client, self.dictionary
+                        command,
+                        staged.fingerprint,
+                        client,
+                        self.dictionary,
+                        self.settings,
+                        staged.capture_before,
                     )
                 elif isinstance(command, AttachmentCommand):
                     value = await attachments.apply(
@@ -153,6 +172,15 @@ class ChangeCoordinator:
                     )
                 elif isinstance(command, CatalogCommand):
                     value = await catalog.apply(command, staged.fingerprint, client)
+                elif isinstance(command, UpdateSetCommand):
+                    value = await transport.apply(
+                        command,
+                        staged.fingerprint,
+                        client,
+                        self.clients,
+                        self.dictionary,
+                        self.settings,
+                    )
                 else:
                     raise CapabilityError(
                         "This change family is not supported.", "CHANGE_DISABLED"

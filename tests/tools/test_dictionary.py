@@ -84,25 +84,50 @@ class TestSelectedFields:
 
         def dictionary(request: httpx2.Request) -> httpx2.Response:
             query = request.url.params["sysparm_query"]
-            assert request.url.params["sysparm_fields"] == "element,internal_type.name"
+            assert (
+                request.url.params["sysparm_fields"]
+                == "element,internal_type.name,max_length"
+            )
             if "name=u_child^" in query:
-                assert "elementINoverridden,u_markup" in query
-                rows = [{"element": "overridden", "internal_type.name": "string"}]
+                assert "elementINname,overridden,u_local,u_markup" in query
+                rows = [
+                    {
+                        "element": "overridden",
+                        "internal_type.name": "string",
+                        "max_length": "12",
+                    },
+                    {"element": "u_local", "internal_type.name": "string"},
+                ]
             else:
-                assert query == "name=u_parent^elementINu_markup^active=true"
-                rows = [{"element": "u_markup", "internal_type.name": "xml"}]
+                assert query == "name=u_parent^elementINname,u_markup^active=true"
+                rows = [
+                    {
+                        "element": "name",
+                        "internal_type.name": "string",
+                        "max_length": "40",
+                    },
+                    {"element": "u_markup", "internal_type.name": "xml"},
+                ]
             return httpx2.Response(200, json={"result": rows})
 
         http_mock.get(DB_OBJECT_URL).mock(side_effect=objects)
         metadata = http_mock.get(DICTIONARY_URL).mock(side_effect=dictionary)
         fields = await DictionaryRegistry(settings, auth_provider).get_fields(
-            "u_child", ["overridden", "u_markup"]
+            "u_child", ["overridden", "u_local", "name", "u_markup"]
         )
         assert [
-            (field.name, field.internal_type, field.inherited_from) for field in fields
+            (
+                field.name,
+                field.internal_type,
+                field.inherited_from,
+                field.metadata.get("max_length"),
+            )
+            for field in fields
         ] == [
-            ("overridden", "string", None),
-            ("u_markup", "xml", "u_parent"),
+            ("overridden", "string", None, "12"),
+            ("u_local", "string", None, None),
+            ("name", "string", "u_parent", "40"),
+            ("u_markup", "xml", "u_parent", None),
         ]
         assert metadata.call_count == 2
 

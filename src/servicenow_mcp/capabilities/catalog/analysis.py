@@ -1,12 +1,23 @@
-"""Read-only composed analysis for requested-item variables and journal history."""
+"""Read-only composed analysis of requested items, journals and request trees."""
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NoReturn
 
+from servicenow_mcp.capabilities._table_read import Reader
+from servicenow_mcp.capabilities.catalog._journals import (
+    JOURNAL_TYPES,
+    journal_fields,
+    parse_since,
+)
+from servicenow_mcp.capabilities.catalog._variables import (
+    SubmittedVariablesSnapshot,
+    assemble_submitted_variables,
+)
+from servicenow_mcp.capabilities.catalog.request_trace import (
+    prepare_trace,
+    request_trace,
+)
 from servicenow_mcp.capabilities.contracts import CapabilityError, CapabilityResult
 from servicenow_mcp.capabilities.contracts import result as operation_result
 from servicenow_mcp.errors import NotFoundError
@@ -26,22 +37,7 @@ if TYPE_CHECKING:
 
 
 _VALID_ACTIONS: Final[frozenset[str]] = frozenset(
-    {"ritm_variables", "journal_history", "describe"}
-)
-_DEFAULT_WINDOW_DAYS: Final[int] = 90
-_JOURNAL_FIELDS: Final[frozenset[str]] = frozenset(
-    {"comments", "work_notes", "close_notes"}
-)
-_JOURNAL_TYPES: Final[frozenset[str]] = frozenset(
-    {"journal", "journal_input", "journal_list"}
-)
-_MRVS_TYPES: Final[frozenset[str]] = frozenset({"multi_row_variable_set"})
-_LIST_COLLECTOR_TYPES: Final[frozenset[str]] = frozenset(
-    {"21", "list_collector", "list collector"}
-)
-_SENSITIVE_VARIABLE_RE: Final[re.Pattern[str]] = re.compile(
-    r"password|token|secret|credential|api[\s_-]*key|private[\s_-]*key",
-    re.IGNORECASE,
+    {"ritm_variables", "journal_history", "request_trace", "describe"}
 )
 
 _ACTION_REGISTRY: Final[dict[str, dict[str, Any]]] = {
@@ -68,6 +64,25 @@ _ACTION_REGISTRY: Final[dict[str, dict[str, Any]]] = {
             "offset": "int (optional)",
         },
     },
+    "request_trace": {
+        "description": (
+            "To see why an item looks stuck: call request_trace with its number; check "
+            "observations first. Returns the REQ -> RITM -> SCTASK tree; objects chain by sys_id."
+        ),
+        "params": {
+            "number": "REQ, RITM or SCTASK number; or pass table and sys_id",
+            "table": "sc_request, sc_req_item or sc_task (with sys_id)",
+            "sys_id": "str (32-char)",
+            "include": (
+                "items,tasks,approvals (default),variables,journals,attachments,workflow,assets"
+            ),
+            "fields": "journal fields with include journals (optional)",
+            "since": "YYYY-MM-DD (optional; required when the date policy covers a read table)",
+            "window_days": "int, journals only (optional, default 90)",
+            "limit": "int per section (optional, at most the server row limit)",
+            "offset": "int per section (optional)",
+        },
+    },
     "describe": {
         "description": "Return this action registry without platform I/O.",
         "params": {},
@@ -91,63 +106,6 @@ def _effective_page(limit: int, offset: int, settings: Settings) -> tuple[int, i
         raise ValueError("limit must be zero or greater.")
     effective_limit = limit or settings.max_row_limit
     return min(effective_limit, settings.max_row_limit), offset
-
-
-def _parse_since(since: str, window_days: int) -> tuple[str, int, bool]:
-    """Return an ISO cutoff and its effective window metadata."""
-    explicit_since = since.strip()
-    if explicit_since:
-        try:
-            datetime.strptime(explicit_since, "%Y-%m-%d").replace(tzinfo=UTC)
-        except ValueError as exc:
-            raise ValueError("since must use YYYY-MM-DD format.") from exc
-        return explicit_since, 0, True
-    if window_days < 0:
-        raise ValueError("window_days must be zero or greater.")
-    effective_window = window_days or _DEFAULT_WINDOW_DAYS
-    return (
-        (datetime.now(UTC).date() - timedelta(days=effective_window)).isoformat(),
-        effective_window,
-        False,
-    )
-
-
-def _is_sensitive_definition(definition: dict[str, Any]) -> bool:
-    return any(
-        is_sensitive_field(value) or bool(_SENSITIVE_VARIABLE_RE.search(value))
-        for key in ("name", "question_text")
-        if (value := resolve_ref_value(definition.get(key)))
-    )
-
-
-def _has_complete_definition_metadata(definition: dict[str, Any]) -> bool:
-    return all(
-        resolve_ref_value(definition.get(key)) for key in ("name", "question_text")
-    )
-
-
-def _is_list_collector(variable_type: str) -> bool:
-    return variable_type.strip().casefold() in _LIST_COLLECTOR_TYPES
-
-
-def _is_multi_value(variable_type: str, raw_value: str, definition_count: int) -> bool:
-    if _is_list_collector(variable_type):
-        return len([value for value in raw_value.split(",") if value.strip()]) > 1
-    return definition_count > 1
-
-
-@dataclass(frozen=True)
-class SubmittedVariablesSnapshot:
-    """Rows and page completeness loaded for one requested item."""
-
-    sys_id: str
-    links: list[dict[str, Any]]
-    options: list[dict[str, Any]]
-    definitions: list[dict[str, Any]]
-    has_mrvs: bool
-    total: int
-    effective_limit: int
-    effective_offset: int
 
 
 async def _ritm_variables(
@@ -252,145 +210,6 @@ async def _ritm_variables(
     return assemble_submitted_variables(snapshot)
 
 
-def assemble_submitted_variables(
-    snapshot: SubmittedVariablesSnapshot,
-) -> CapabilityResult:
-    """Assemble and mask submitted answers without platform I/O."""
-    links = snapshot.links
-    options = snapshot.options
-    options_by_id = {resolve_ref_value(row.get("sys_id")): row for row in options}
-    definitions = snapshot.definitions
-    has_mrvs = snapshot.has_mrvs
-    effective_limit = snapshot.effective_limit
-    effective_offset = snapshot.effective_offset
-    definitions_by_id = {
-        resolve_ref_value(row.get("sys_id")): row for row in definitions
-    }
-    definition_counts: dict[str, int] = {}
-    for option_row in options:
-        definition_id = resolve_ref_value(option_row.get("item_option_new"))
-        definition_counts[definition_id] = definition_counts.get(definition_id, 0) + 1
-
-    warnings: list[str] = []
-    entries: list[dict[str, Any]] = []
-    seen_options: set[str] = set()
-    for link in links:
-        option_id = resolve_ref_value(link.get("sc_item_option"))
-        submitted_option = options_by_id.get(option_id)
-        if submitted_option is None:
-            warnings.append(
-                "A submitted-answer link referenced an inaccessible or missing option."
-            )
-            entries.append(
-                {"answer_sys_id": option_id or None, "status": "orphaned_option"}
-            )
-            continue
-        definition_id = resolve_ref_value(submitted_option.get("item_option_new"))
-        definition: dict[str, Any] | None = definitions_by_id.get(definition_id)
-        if definition is None:
-            warnings.append(
-                "A submitted answer referenced an inaccessible or missing variable definition."
-            )
-            entries.append(
-                {
-                    "answer_sys_id": option_id,
-                    "definition_sys_id": definition_id or None,
-                    "raw_value": MASK_VALUE,
-                    "status": "inaccessible_definition",
-                },
-            )
-            continue
-        raw_value = resolve_ref_value(submitted_option.get("value"))
-        variable_type = resolve_ref_value(definition.get("type"))
-        reference_target = resolve_ref_value(definition.get("reference"))
-        has_complete_metadata = _has_complete_definition_metadata(definition)
-        is_masked = not has_complete_metadata or _is_sensitive_definition(definition)
-        is_mrvs = variable_type.lower() in _MRVS_TYPES
-        is_list_collector = _is_list_collector(variable_type)
-        if not has_complete_metadata:
-            warnings.append(
-                "One or more variable definitions had incomplete metadata; affected answers were conservatively "
-                "masked.",
-            )
-        if is_mrvs:
-            warnings.append(
-                "Multi-row variable-set answers are not decoded because no stable Table API representation is "
-                "guaranteed.",
-            )
-        if (reference_target or is_list_collector) and raw_value:
-            warnings.append(
-                "Reference answers retain raw sys_ids because a generic display field cannot be resolved reliably.",
-            )
-        if option_id in seen_options:
-            warnings.append("Duplicate submitted-answer links were preserved.")
-        seen_options.add(option_id)
-        entries.append(
-            {
-                "answer_sys_id": option_id,
-                "definition_sys_id": definition_id,
-                "name": resolve_ref_value(definition.get("name")),
-                "label": resolve_ref_value(definition.get("question_text")),
-                "type": variable_type,
-                "raw_value": MASK_VALUE if is_masked else raw_value,
-                "reference_target": reference_target or None,
-                "variable_set": resolve_ref_value(definition.get("variable_set"))
-                or None,
-                "multi_value": _is_multi_value(
-                    variable_type,
-                    raw_value,
-                    definition_counts.get(definition_id, 0),
-                ),
-                "masked": is_masked,
-                "status": (
-                    "inaccessible_definition_metadata"
-                    if not has_complete_metadata
-                    else ("unsupported_mrvs" if is_mrvs else "resolved")
-                ),
-            },
-        )
-
-    if has_mrvs:
-        warnings.append(
-            "Multi-row variable-set answers are present but are not decoded or retrieved from their payload fields.",
-        )
-
-    total = snapshot.total
-    return operation_result(
-        data={
-            "table": "sc_req_item",
-            "sys_id": snapshot.sys_id,
-            "unsupported_features": {
-                "multi_row_variable_sets": {
-                    "present": has_mrvs,
-                    "payload_fields_retrieved": False,
-                },
-            },
-            "entry_count": len(entries),
-            "entries": entries,
-        },
-        pagination={
-            "offset": effective_offset,
-            "limit": effective_limit,
-            "total": total,
-        },
-        warnings=list(dict.fromkeys(warnings)) or None,
-    )
-
-
-def _journal_fields(fields: list[str]) -> list[str]:
-    requested = list(fields) if fields else ["comments", "work_notes"]
-    fields = list(dict.fromkeys(requested))
-    if not fields:
-        raise ValueError("fields must contain at least one journal field.")
-    for field in fields:
-        validate_identifier(field)
-        if field not in _JOURNAL_FIELDS:
-            raise ValueError(
-                f"Unsupported journal field {field!r}. Allowed fields: {sorted(_JOURNAL_FIELDS)}."
-            )
-    return fields
-
-
 async def _journal_history(
     client: ServiceNowClient,
     *,
@@ -409,8 +228,8 @@ async def _journal_history(
     check_table_access("sys_journal_field")
     validate_sys_id(sys_id)
     effective_limit, effective_offset = _effective_page(limit, offset, settings)
-    requested_fields = _journal_fields(fields)
-    cutoff, effective_window, is_explicit_since = _parse_since(since, window_days)
+    requested_fields = journal_fields(fields)
+    cutoff, effective_window, is_explicit_since = parse_since(since, window_days)
     dictionary_fields = {
         field.name: field for field in await dictionary.get_all_fields(table)
     }
@@ -418,7 +237,7 @@ async def _journal_history(
         name
         for name in requested_fields
         if name not in dictionary_fields
-        or dictionary_fields[name].internal_type not in _JOURNAL_TYPES
+        or dictionary_fields[name].internal_type not in JOURNAL_TYPES
     ]
     if invalid:
         return _error(
@@ -518,8 +337,31 @@ class AnalysisCapability:
         window_days: int | None = None,
         limit: int | None = None,
         offset: int | None = 0,
+        number: str | None = None,
+        include: list[str] | None = None,
     ) -> CapabilityResult:
         """Execute the analysis capability with native typed inputs."""
+        if action == "request_trace":
+            return await self._request_trace(
+                number=number,
+                table=table,
+                sys_id=sys_id,
+                include=include,
+                fields=fields,
+                since=since,
+                window_days=window_days,
+                limit=limit,
+                offset=offset,
+            )
+        supplied = [
+            name
+            for name, value in (("number", number), ("include", include))
+            if value is not None
+        ]
+        if supplied and action in _VALID_ACTIONS:
+            return _error(
+                f"Remove {', '.join(supplied)}; {action} does not accept these arguments."
+            )
         table = "" if table is None else table
         sys_id = "" if sys_id is None else sys_id
         fields = [] if fields is None else fields
@@ -559,3 +401,45 @@ class AnalysisCapability:
                 settings=self.settings,
                 dictionary=self.dictionary_registry,
             )
+
+    async def _request_trace(
+        self,
+        *,
+        number: str | None,
+        table: str | None,
+        sys_id: str | None,
+        include: list[str] | None,
+        fields: list[str] | None,
+        since: str | None,
+        window_days: int | None,
+        limit: int | None,
+        offset: int | None,
+    ) -> CapabilityResult:
+        request = prepare_trace(
+            self.settings,
+            number=number,
+            table=table,
+            sys_id=sys_id,
+            include=include,
+            fields=fields,
+            since=since,
+            window_days=window_days,
+            limit=limit,
+            offset=offset,
+        )
+        async with self.client_factory() as client:
+            read = Reader(
+                client,
+                self.dictionary_registry,
+                self.settings,
+                request.limit,
+                request.offset,
+                request.created,
+            )
+            data = await request_trace(read, request)
+        return operation_result(
+            data=data,
+            pagination={"limit": request.limit, "offset": request.offset},
+            warnings=read.warnings or None,
+            truncation=read.truncation or None,
+        )

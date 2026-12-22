@@ -95,6 +95,13 @@ class TestRedactArgs:
             "authorization": "Bearer x",
             "script_path": "/etc/passwd",
             "encoded_query": "active=true",
+            "sys_id": "a" * 32,
+            "record_id": "b" * 32,
+            "source_id": "c" * 32,
+            "version_a": "e" * 32,
+            "version_b": "f" * 32,
+            "expected_scope": "c" * 32,
+            "expected_update_set": "d" * 32,
             "content_base64": "AAAA",
             "value": "raw",
         }

@@ -26,9 +26,12 @@ if TYPE_CHECKING:
 
 BASE_URL = "https://test.service-now.com"
 METADATA_URL = f"{BASE_URL}/api/now/table/sys_dictionary"
+TARGETED_FIELDS = "element,internal_type.name,max_length"
 NO_MANDATORY_RESPONSE = httpx2.Response(200, json={"result": []})
 
 SYS_ID_INC001 = "a" * 32
+INCIDENT_URL = f"{BASE_URL}/api/now/table/incident"
+RECORD_URL = f"{INCIDENT_URL}/{SYS_ID_INC001}"
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +61,14 @@ def _register_and_get_tools(
         mcp, settings, auth_provider, frozenset({"records"}), dictionary=dictionary
     )
     return get_tool_functions(mcp)
+
+
+def _incident_methods() -> list[str]:
+    return [
+        call.request.method
+        for call in http_mock.calls
+        if call.request.url.path.startswith("/api/now/table/incident")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +300,7 @@ class TestStandardRecordWrite:
         assert "Remote outcome unknown" in result["error"]["message"]
         assert "Verify remote outcome before retrying" in result["error"]["message"]
         assert change.call_count == 1
+        assert _incident_methods() == ["GET", "GET", "PATCH"]
 
     @pytest.mark.asyncio()
     @pytest.mark.parametrize("status_code", [pytest.param(200, id="200")])
@@ -355,6 +367,7 @@ class TestStandardRecordWrite:
         assert "Remote outcome unknown" in result["error"]["message"]
         assert "Verify remote outcome before retrying" in result["error"]["message"]
         assert change.call_count == 1
+        assert _incident_methods() == ["GET", "GET", "PATCH"]
 
     @pytest.mark.asyncio()
     async def test_create_preview_returns_token(
@@ -375,50 +388,85 @@ class TestStandardRecordWrite:
         assert result["data"]["summary"]["data"]["short_description"] == "Test"
 
     @pytest.mark.asyncio()
-    async def test_create_apply_commits_once(
+    async def test_create_apply_commits_once_and_reports_truncation(
         self, settings: Settings, auth_provider: OAuthPKCEProvider
     ) -> None:
         http_mock.get(METADATA_URL).mock(return_value=NO_MANDATORY_RESPONSE)
-        http_mock.post(f"{BASE_URL}/api/now/table/incident").mock(
-            return_value=httpx2.Response(
-                201,
-                json={"result": {"sys_id": "new001", "short_description": "Test"}},
-            ),
+        payload = {"name": "Telefonabonnement"}
+        created = {"sys_id": SYS_ID_INC001, **payload}
+        change = http_mock.post(INCIDENT_URL).respond(201, json={"result": created})
+        http_mock.get(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001, "name": "Telefon"}}
         )
         tools = _register_and_get_tools(settings, auth_provider)
         raw = await preview_and_apply(
-            tools,
-            "record_preview",
-            action="create",
-            table="incident",
-            data={"short_description": "Test"},
+            tools, "record_preview", action="create", table="incident", data=payload
         )
         result = decode_response(raw)
         assert result["status"] == "success"
-        assert result["data"]["sys_id"] == "new001"
-        assert "preview_token" not in result["data"]
+        assert result["data"] == {
+            "action": "create",
+            "table": "incident",
+            "sys_id": SYS_ID_INC001,
+            "record": created,
+            "verification": {
+                "status": "mismatch",
+                "fields": {
+                    "name": {"status": "mismatch", "reason": "possible_truncation"}
+                },
+            },
+        }
+        assert _incident_methods() == ["POST", "GET"]
+        assert json.loads(change.calls[0].request.content) == payload
+
+    @pytest.mark.asyncio()
+    async def test_create_preserves_malformed_response_id_without_following_it(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        http_mock.get(METADATA_URL).mock(return_value=NO_MANDATORY_RESPONSE)
+        created = {"sys_id": "not/a/record/id", "short_description": "Test"}
+        http_mock.post(INCIDENT_URL).respond(201, json={"result": created})
+        tools = _register_and_get_tools(settings, auth_provider)
+        result = decode_response(
+            await preview_and_apply(
+                tools,
+                "record_preview",
+                action="create",
+                table="incident",
+                data={"short_description": "Test"},
+            )
+        )
+        assert result["status"] == "success"
+        assert result["data"] == {
+            "action": "create",
+            "table": "incident",
+            "sys_id": created["sys_id"],
+            "record": created,
+            "verification": {"status": "unverified", "fields": {}},
+        }
+        assert _incident_methods() == ["POST"]
 
     @pytest.mark.asyncio()
     async def test_update_preview_includes_diff(
         self, settings: Settings, auth_provider: OAuthPKCEProvider
     ) -> None:
-        http_mock.get(f"{BASE_URL}/api/now/table/incident/{SYS_ID_INC001}").mock(
-            return_value=httpx2.Response(
-                200, json={"result": {"sys_id": SYS_ID_INC001, "state": "1"}}
-            ),
-        )
+        current = {"sys_id": SYS_ID_INC001, "state": "1", "script": "one\ntwo\n"}
+        http_mock.get(RECORD_URL).respond(200, json={"result": current})
         tools = _register_and_get_tools(settings, auth_provider)
         raw = await tools["record_preview"](
             action="update",
             table="incident",
             sys_id=SYS_ID_INC001,
-            data={"state": "2"},
+            data={"state": "2", "script": "one\nthree"},
         )
         result = decode_response(raw)
         assert result["status"] == "success"
-        diff = result["data"]["summary"]["diff"]
-        assert diff["state"] == {"old": "1", "new": "2"}
+        assert result["data"]["summary"]["diff"] == {
+            "state": {"old": "1", "new": "2"},
+            "script": {"old": "one\ntwo\n", "new": "one\nthree"},
+        }
         assert "preview_token" in result["data"]
+        assert _incident_methods() == ["GET"]
 
     @pytest.mark.asyncio()
     async def test_delete_preview_stores_snapshot(
@@ -461,20 +509,19 @@ class TestStandardRecordWrite:
         token = decode_response(preview_raw)["data"]["preview_token"]
 
         # Phase 2: apply
-        http_mock.post(f"{BASE_URL}/api/now/table/incident").mock(
-            return_value=httpx2.Response(
-                201,
-                json={"result": {"sys_id": "new042", "short_description": "Apply me"}},
-            ),
-        )
+        created = {"sys_id": SYS_ID_INC001, "short_description": "Apply me"}
+        http_mock.post(INCIDENT_URL).respond(201, json={"result": created})
+        http_mock.get(RECORD_URL).respond(200, json={"result": created})
         raw = await tools["apply_change"](preview_token=token)
         result = decode_response(raw)
         assert result["status"] == "success"
-        assert result["data"]["sys_id"] == "new042"
+        assert result["data"]["sys_id"] == SYS_ID_INC001
+        assert result["data"]["verification"] == {"status": "verified", "fields": {}}
 
         # Token is single-use - second call must fail.
         raw2 = await tools["apply_change"](preview_token=token)
         assert decode_response(raw2)["status"] == "error"
+        assert _incident_methods() == ["POST", "GET"]
 
     @pytest.mark.asyncio()
     async def test_record_apply_invalid_response_does_not_replay_write(
@@ -518,6 +565,635 @@ class TestStandardRecordWrite:
         assert "Invalid or expired" in result["error"]["message"]
 
 
+class TestUnifiedDiffPreview:
+    """Compact presentation must not change the staged write or stale checks."""
+
+    @pytest.fixture()
+    def tools(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> dict[str, Any]:
+        return _register_and_get_tools(settings, auth_provider)
+
+    async def _preview(
+        self,
+        tools: dict[str, Any],
+        current: dict[str, Any],
+        data: dict[str, Any],
+        **options: int,
+    ) -> dict[str, Any]:
+        http_mock.get(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001, **current}}
+        )
+        result = decode_response(
+            await tools["record_preview"](
+                action="update",
+                table="incident",
+                sys_id=SYS_ID_INC001,
+                data=data,
+                preview_format="unified_diff",
+                **options,
+            )
+        )
+        assert result["status"] == "success"
+        assert _incident_methods() == ["GET"]
+        return result["data"]
+
+    async def test_one_line_preview_applies_entire_script(
+        self, tools: dict[str, Any]
+    ) -> None:
+        original = "".join(f"line({i});\n" for i in range(1, 1001))
+        data = {"script": original.replace("line(500);", "edit(500);")}
+        preview = await self._preview(
+            tools, {"script": original}, data, context_lines=1
+        )
+        assert preview["summary"] == {
+            "table": "incident",
+            "sys_id": SYS_ID_INC001,
+            "diff": {
+                "script": {
+                    "format": "unified_diff",
+                    "diff": (
+                        "--- a/script\n+++ b/script\n@@ -499,3 +499,3 @@\n"
+                        " line(499);\n-line(500);\n+edit(500);\n line(501);\n"
+                    ),
+                    "truncated": False,
+                }
+            },
+        }
+
+        before = {"sys_id": SYS_ID_INC001, "script": original}
+        after = {"sys_id": SYS_ID_INC001, **data}
+        http_mock.get(RECORD_URL).mock(
+            side_effect=[
+                httpx2.Response(200, json={"result": before}),
+                httpx2.Response(200, json={"result": after}),
+            ]
+        )
+        change = http_mock.patch(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001}}
+        )
+        result = decode_response(
+            await tools["apply_change"](preview_token=preview["preview_token"])
+        )
+        assert result["status"] == "success"
+        assert result["data"]["verification"] == {"status": "verified", "fields": {}}
+        assert _incident_methods() == ["GET", "GET", "PATCH", "GET"]
+        assert json.loads(change.calls.last.request.content) == data
+
+    async def test_unrelated_change_invalidates_preview(
+        self, tools: dict[str, Any]
+    ) -> None:
+        current = {"script": "before\n", "state": "1"}
+        preview = await self._preview(tools, current, {"script": "after\n"})
+        http_mock.get(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001, **current, "state": "2"}}
+        )
+        result = decode_response(
+            await tools["apply_change"](preview_token=preview["preview_token"])
+        )
+        assert result["error"]["code"] == "STALE_PREVIEW"
+        assert _incident_methods() == ["GET", "GET"]
+
+    @pytest.mark.parametrize(
+        "options,hunk",
+        [
+            ({"context_lines": 0}, "@@ -12 +12 @@\n-12\n+edited\n"),
+            ({}, "@@ -9,7 +9,7 @@\n 9\n 10\n 11\n-12\n+edited\n 13\n 14\n 15\n"),
+            (
+                {"context_lines": 10},
+                (
+                    "@@ -2,21 +2,21 @@\n 2\n 3\n 4\n 5\n 6\n 7\n 8\n 9\n 10\n 11\n"
+                    "-12\n+edited\n 13\n 14\n 15\n 16\n 17\n 18\n 19\n 20\n 21\n 22\n"
+                ),
+            ),
+        ],
+        ids=["zero", "default-three", "ten"],
+    )
+    async def test_context_window(
+        self, tools: dict[str, Any], options: dict[str, int], hunk: str
+    ) -> None:
+        original = "".join(f"{i}\n" for i in range(1, 24))
+        preview = await self._preview(
+            tools,
+            {"description": original},
+            {"description": original.replace("12\n", "edited\n")},
+            **options,
+        )
+        assert preview["summary"]["diff"]["description"] == {
+            "format": "unified_diff",
+            "diff": "--- a/description\n+++ b/description\n" + hunk,
+            "truncated": False,
+        }
+
+    @pytest.mark.parametrize(
+        "old,new,hunk",
+        [
+            ("", "", ""),
+            ("same\n", "same\n", ""),
+            ("", "added\n", "@@ -0,0 +1 @@\n+added\n"),
+            ("gone\n", "", "@@ -1 +0,0 @@\n-gone\n"),
+            ("x", "x\n", "@@ -1 +1 @@\n-x\n\\ No newline at end of file\n+x\n"),
+            ("x\n", "x", "@@ -1 +1 @@\n-x\n+x\n\\ No newline at end of file\n"),
+            (
+                "x",
+                "y",
+                (
+                    "@@ -1 +1 @@\n-x\n\\ No newline at end of file\n"
+                    "+y\n\\ No newline at end of file\n"
+                ),
+            ),
+        ],
+    )
+    async def test_empty_and_unterminated_text(
+        self, tools: dict[str, Any], old: str, new: str, hunk: str
+    ) -> None:
+        preview = await self._preview(tools, {"script": old}, {"script": new})
+        assert preview["summary"]["diff"]["script"] == {
+            "format": "unified_diff",
+            "diff": "--- a/script\n+++ b/script\n" + hunk if hunk else "",
+            "truncated": False,
+        }
+
+    async def test_utf8_limit_keeps_complete_lines_per_field(
+        self, tools: dict[str, Any]
+    ) -> None:
+        # With either field's header and the first addition, four bytes remain.
+        first = "ø" * 16_360 + "\n"
+        preview = await self._preview(
+            tools,
+            {"script": "", "markup": ""},
+            {"script": first + "øø\n", "markup": first + "ø\n"},
+        )
+        diff = preview["summary"]["diff"]
+        assert diff["script"] == {
+            "format": "unified_diff",
+            "diff": f"--- a/script\n+++ b/script\n@@ -0,0 +1,2 @@\n+{first}",
+            "truncated": True,
+        }
+        assert diff["markup"] == {
+            "format": "unified_diff",
+            "diff": f"--- a/markup\n+++ b/markup\n@@ -0,0 +1,2 @@\n+{first}+ø\n",
+            "truncated": False,
+        }
+        assert len(diff["markup"]["diff"].encode("utf-8")) == 32 * 1024
+
+    async def test_masked_missing_and_non_text_values_keep_pairs(
+        self, tools: dict[str, Any]
+    ) -> None:
+        masked = "***MASKED***"
+        preview = await self._preview(
+            tools,
+            {
+                "u_secret": "hidden before",
+                "description": masked,
+                "name": "visible before",
+                "active": False,
+                "order": 1,
+                "state": "2",
+                "u_payload": {"token": "before", "label": "a"},
+            },
+            {
+                "u_secret": "hidden after",
+                "description": "visible after",
+                "name": masked,
+                "u_missing": "new text",
+                "active": True,
+                "order": "2",
+                "state": None,
+                "u_payload": {"token": "after", "label": "b"},
+            },
+        )
+        hidden = {"old": masked, "new": masked}
+        assert preview["summary"]["diff"] == {
+            "u_secret": hidden,
+            "description": hidden,
+            "name": hidden,
+            "u_missing": {"old": "", "new": "new text"},
+            "active": {"old": False, "new": True},
+            "order": {"old": 1, "new": "2"},
+            "state": {"old": "2", "new": None},
+            "u_payload": {
+                "old": {"token": masked, "label": "a"},
+                "new": {"token": masked, "label": "b"},
+            },
+        }
+
+
+class TestRecordVerification:
+    """Compare submitted fields with storage after a confirmed mutation."""
+
+    async def _apply_update(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        submitted: dict[str, Any],
+        stored: dict[str, Any],
+    ) -> dict[str, Any]:
+        from mcp.server import MCPServer
+
+        from tests.helpers import register_changes
+
+        types = {
+            "active": "boolean",
+            "caller_id": "reference",
+            "order": "integer",
+            "u_amount": "decimal",
+            "u_ratio": "float",
+        }
+        http_mock.get(f"{BASE_URL}/api/now/table/sys_db_object").respond(
+            200, json={"result": [{"super_class.name": ""}]}
+        )
+        http_mock.get(METADATA_URL).respond(
+            200,
+            json={
+                "result": [
+                    {"element": name, "internal_type.name": types.get(name, "string")}
+                    for name in submitted
+                ]
+            },
+        )
+        before = httpx2.Response(200, json={"result": {"sys_id": SYS_ID_INC001}})
+        after = httpx2.Response(
+            200, json={"result": {"sys_id": SYS_ID_INC001, **stored}}
+        )
+        reads = http_mock.get(RECORD_URL).mock(side_effect=[before, before, after])
+        http_mock.patch(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001, "sys_mod_count": "1"}}
+        )
+        mcp = MCPServer("test")
+        register_changes(mcp, settings, auth_provider, frozenset({"records"}))
+        result = decode_response(
+            await preview_and_apply(
+                get_tool_functions(mcp),
+                "record_preview",
+                action="update",
+                table="incident",
+                sys_id=SYS_ID_INC001,
+                data=submitted,
+            )
+        )
+        assert result["status"] == "success"
+        assert _incident_methods() == ["GET", "GET", "PATCH", "GET"]
+        assert reads.calls.last.request.url.params["sysparm_display_value"] == "false"
+        assert result["data"]["record"] == {
+            "sys_id": SYS_ID_INC001,
+            "sys_mod_count": "1",
+        }
+        return result["data"]["verification"]
+
+    @pytest.mark.parametrize(
+        "submitted,stored",
+        [
+            (True, "1"),
+            (1, "true"),
+            ("1", True),
+            ("true", 1),
+            (False, "0"),
+            (0, "false"),
+            ("0", False),
+            ("false", 0),
+        ],
+    )
+    async def test_verifies_dictionary_booleans_and_reference_values(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        submitted: bool | int | str,
+        stored: bool | int | str,
+    ) -> None:
+        caller = "b" * 32
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {"active": submitted, "caller_id": caller},
+            {
+                "active": stored,
+                "caller_id": {"value": caller, "display_value": "Label"},
+                "sys_mod_count": "2",
+            },
+        )
+        assert verification == {"status": "verified", "fields": {}}
+
+    @pytest.mark.parametrize(
+        "submitted,stored",
+        [
+            ({"order": 100}, {"order": "100"}),
+            ({"order": "007"}, {"order": "7"}),
+            ({"u_amount": 1.5}, {"u_amount": "1.50"}),
+            ({"u_amount": "2.00"}, {"u_amount": "2"}),
+            ({"u_ratio": 1e-7}, {"u_ratio": "0.0000001"}),
+        ],
+    )
+    async def test_verifies_dictionary_number_encodings(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        submitted: dict[str, Any],
+        stored: dict[str, Any],
+    ) -> None:
+        verification = await self._apply_update(
+            settings, auth_provider, submitted, stored
+        )
+        assert verification == {"status": "verified", "fields": {}}
+
+    async def test_changed_numbers_and_numeric_text_stay_mismatched(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {"order": 100, "u_amount": "1.5", "name": "1.50"},
+            {"order": "10", "u_amount": "", "name": "1.5"},
+        )
+        changed = {"status": "mismatch", "reason": "value_changed"}
+        truncated = {"status": "mismatch", "reason": "possible_truncation"}
+        assert verification["fields"] == {
+            "order": changed,
+            "u_amount": changed,
+            "name": truncated,
+        }
+
+    async def test_non_reference_objects_with_matching_value_remain_unverified(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {"u_payload": {"value": "x", "other": "before"}},
+            {"u_payload": {"value": "x", "other": "after"}},
+        )
+        assert verification == {
+            "status": "unverified",
+            "fields": {"u_payload": {"status": "unverified", "reason": "not_visible"}},
+        }
+
+    async def test_mismatch_wins_and_only_submitted_deviations_are_reported(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        caller = "b" * 32
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {
+                "active": True,
+                "caller_id": caller,
+                "name": "true",
+                "description": "one\r\ntwo",
+                "short_description": " leading",
+                "u_trailing": "trailing ",
+                "u_cleared": "text",
+                "u_matching": " unchanged\n",
+                "u_missing": "not returned",
+            },
+            {
+                "active": "0",
+                "caller_id": {"value": "c" * 32, "display_value": caller},
+                "name": "1",
+                "description": "one\ntwo",
+                "short_description": "leading",
+                "u_trailing": "trailing",
+                "u_cleared": "",
+                "u_matching": " unchanged\n",
+                "sys_mod_count": "2",
+            },
+        )
+        changed = {"status": "mismatch", "reason": "value_changed"}
+        assert verification == {
+            "status": "mismatch",
+            "fields": {
+                "active": changed,
+                "caller_id": changed,
+                "name": changed,
+                "description": changed,
+                "short_description": changed,
+                "u_trailing": {"status": "mismatch", "reason": "possible_truncation"},
+                "u_cleared": changed,
+                "u_missing": {"status": "unverified", "reason": "not_visible"},
+            },
+        }
+
+    async def test_masked_and_missing_fields_cannot_be_verified(
+        self, settings: Settings, auth_provider: OAuthPKCEProvider
+    ) -> None:
+        verification = await self._apply_update(
+            settings,
+            auth_provider,
+            {
+                "u_secret": "example",
+                "description": "sample",
+                "name": None,
+                "state": "2",
+            },
+            {"u_secret": "example", "description": "***MASKED***", "state": "2"},
+        )
+        hidden = {"status": "unverified", "reason": "not_visible"}
+        assert verification == {
+            "status": "unverified",
+            "fields": {"u_secret": hidden, "description": hidden, "name": hidden},
+        }
+
+    @pytest.mark.parametrize(
+        "readback,status",
+        [
+            pytest.param(
+                httpx2.Response(200, json={"result": {"sys_id": SYS_ID_INC001}}),
+                "mismatch",
+                id="still-visible",
+            ),
+            pytest.param(httpx2.Response(404), "not_visible", id="not-visible"),
+            pytest.param(httpx2.Response(403), "unverified", id="forbidden"),
+            pytest.param(httpx2.ReadTimeout("timeout"), "unverified", id="timeout"),
+        ],
+    )
+    async def test_delete_reports_visibility_after_one_write(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        readback: httpx2.Response | httpx2.ReadTimeout,
+        status: str,
+    ) -> None:
+        before = httpx2.Response(200, json={"result": {"sys_id": SYS_ID_INC001}})
+        http_mock.get(RECORD_URL).mock(side_effect=[before, before, readback])
+        http_mock.delete(RECORD_URL).respond(204)
+        tools = _register_and_get_tools(settings, auth_provider)
+        result = decode_response(
+            await preview_and_apply(
+                tools,
+                "record_preview",
+                action="delete",
+                table="incident",
+                sys_id=SYS_ID_INC001,
+            )
+        )
+        assert result["status"] == "success"
+        assert result["data"] == {
+            "action": "delete",
+            "table": "incident",
+            "sys_id": SYS_ID_INC001,
+            "deleted": True,
+            "verification": {"status": status, "fields": {}},
+        }
+        assert _incident_methods() == ["GET", "GET", "DELETE", "GET"]
+
+
+class TestRecordFieldLengths:
+    """Use the real dictionary cache and declare fields only on the parent table."""
+
+    @pytest.fixture()
+    def field_row(self) -> dict[str, Any]:
+        return {"element": "name", "internal_type.name": "string", "max_length": "40"}
+
+    @pytest.fixture()
+    def tools(
+        self,
+        settings: Settings,
+        auth_provider: OAuthPKCEProvider,
+        field_row: dict[str, Any],
+    ) -> dict[str, Any]:
+        from mcp.server import MCPServer
+
+        from tests.helpers import register_changes
+
+        def objects(request: httpx2.Request) -> httpx2.Response:
+            query = request.url.params["sysparm_query"]
+            parent = "task" if query == "name=incident" else ""
+            row = {"super_class": parent, "super_class.name": parent}
+            return httpx2.Response(200, json={"result": [row]})
+
+        def fields(request: httpx2.Request) -> httpx2.Response:
+            params = request.url.params
+            inherited = params["sysparm_query"].startswith("name=task^")
+            targeted = params["sysparm_fields"] == TARGETED_FIELDS
+            rows = [field_row] if inherited and targeted else []
+            return httpx2.Response(200, json={"result": rows})
+
+        http_mock.get(f"{BASE_URL}/api/now/table/sys_db_object").mock(
+            side_effect=objects
+        )
+        http_mock.get(METADATA_URL).mock(side_effect=fields)
+        mcp = MCPServer("test")
+        register_changes(mcp, settings, auth_provider, frozenset({"records"}))
+        return get_tool_functions(mcp)
+
+    async def _create(
+        self, tools: dict[str, Any], field: str, value: int | str, stored: object
+    ) -> dict[str, Any]:
+        payload = {field: value}
+        change = http_mock.post(INCIDENT_URL).respond(
+            201, json={"result": {"sys_id": SYS_ID_INC001}}
+        )
+        http_mock.get(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001, field: stored}}
+        )
+        result = decode_response(
+            await preview_and_apply(
+                tools, "record_preview", action="create", table="incident", data=payload
+            )
+        )
+        assert result["status"] == "success"
+        assert _incident_methods() == ["POST", "GET"]
+        assert json.loads(change.calls.last.request.content) == payload
+        return result["data"]["verification"]
+
+    @pytest.mark.parametrize(
+        "field,internal_type,limit,value",
+        [
+            ("name", "string", "40", "a" * 39 + "ø"),
+            ("name", "string", 1, 123),
+            ("script", "script", 1, "run();"),
+            ("xml", "xml", 1, "<root/>"),
+            ("caller_id", "reference", 1, "b" * 32),
+        ],
+    )
+    async def test_create_sends_allowed_values_unchanged(
+        self,
+        tools: dict[str, Any],
+        field_row: dict[str, Any],
+        field: str,
+        internal_type: str,
+        limit: int | str,
+        value: int | str,
+    ) -> None:
+        field_row.update(
+            {"element": field, "internal_type.name": internal_type, "max_length": limit}
+        )
+        stored = {"value": value} if internal_type == "reference" else value
+        verification = await self._create(tools, field, value, stored)
+        assert verification == {"status": "verified", "fields": {}}
+
+    @pytest.mark.parametrize(
+        "action,sys_id", [("create", None), ("update", SYS_ID_INC001)]
+    )
+    async def test_preview_rejects_overlong_name_before_staging(
+        self, tools: dict[str, Any], action: str, sys_id: str | None
+    ) -> None:
+        name = "a" * 39 + "ø "
+        with patch.object(
+            PreviewTokenStore, "create", new_callable=AsyncMock
+        ) as create_token:
+            result = decode_response(
+                await tools["record_preview"](
+                    action=action, table="incident", sys_id=sys_id, data={"name": name}
+                )
+            )
+        assert result["status"] == "error"
+        assert result["error"]["code"] == "FIELD_LENGTH_EXCEEDED"
+        assert result["error"]["outcome"] == {
+            "field": "name",
+            "max_length": 40,
+            "provided_length": 41,
+        }
+        assert name not in json.dumps(result, ensure_ascii=False)
+        create_token.assert_not_awaited()
+        assert all(call.request.method == "GET" for call in http_mock.calls)
+
+    async def test_apply_rechecks_reduced_limit_and_consumes_token(
+        self, tools: dict[str, Any], field_row: dict[str, Any]
+    ) -> None:
+        http_mock.get(RECORD_URL).respond(
+            200, json={"result": {"sys_id": SYS_ID_INC001}}
+        )
+        name = "x" * 35
+        preview = decode_response(
+            await tools["record_preview"](
+                action="update",
+                table="incident",
+                sys_id=SYS_ID_INC001,
+                data={"name": name},
+            )
+        )
+        token = preview["data"]["preview_token"]
+        field_row["max_length"] = 30
+        result = decode_response(await tools["apply_change"](preview_token=token))
+        assert result["status"] == "error"
+        assert result["error"]["code"] == "FIELD_LENGTH_EXCEEDED"
+        assert result["error"]["outcome"] == {
+            "field": "name",
+            "max_length": 30,
+            "provided_length": 35,
+        }
+        assert name not in json.dumps(result)
+        replay = decode_response(await tools["apply_change"](preview_token=token))
+        assert replay["error"]["code"] == "PREVIEW_EXPIRED"
+        assert all(call.request.method == "GET" for call in http_mock.calls)
+
+    @pytest.mark.parametrize(
+        "limit", [pytest.param(None, id="missing"), "bad", "0", -1, True, 1.5, "1.5"]
+    )
+    async def test_unusable_limit_preserves_truncation_detection(
+        self, tools: dict[str, Any], field_row: dict[str, Any], limit: object
+    ) -> None:
+        if limit is None:
+            del field_row["max_length"]
+        else:
+            field_row["max_length"] = limit
+        verification = await self._create(tools, "name", "Telefonabonnement", "Telefon")
+        assert verification == {
+            "status": "mismatch",
+            "fields": {"name": {"status": "mismatch", "reason": "possible_truncation"}},
+        }
+
+
 class TestMandatoryFieldValues:
     """Mandatory checks distinguish missing values from supplied false and zero."""
 
@@ -535,10 +1211,9 @@ class TestMandatoryFieldValues:
                 "result": [{"element": name, "mandatory": "true"} for name in payload]
             },
         )
-        change = http_mock.post(f"{BASE_URL}/api/now/table/incident").respond(
-            201,
-            json={"result": {"sys_id": SYS_ID_INC001, **payload}},
-        )
+        created = {"sys_id": SYS_ID_INC001, **payload}
+        change = http_mock.post(INCIDENT_URL).respond(201, json={"result": created})
+        http_mock.get(RECORD_URL).respond(200, json={"result": created})
         tools = _register_and_get_tools(settings, auth_provider)
         result = decode_response(
             await (
@@ -561,8 +1236,10 @@ class TestMandatoryFieldValues:
             raw = await tools["apply_change"](
                 preview_token=result["data"]["preview_token"]
             )
-            assert decode_response(raw)["status"] == "success"
-        assert change.call_count == 1
+            result = decode_response(raw)
+            assert result["status"] == "success"
+        assert result["data"]["verification"] == {"status": "verified", "fields": {}}
+        assert _incident_methods() == ["POST", "GET"]
         submitted = json.loads(change.calls[0].request.content)
         assert submitted["active"] is False
         assert submitted["order"] == 0
@@ -622,7 +1299,7 @@ class TestInheritedMandatoryFields:
             return httpx2.Response(200, json={"result": [{"super_class.name": parent}]})
 
         def fields(request: httpx2.Request) -> httpx2.Response:
-            if request.url.params.get("sysparm_fields") == "element,internal_type.name":
+            if request.url.params.get("sysparm_fields") == TARGETED_FIELDS:
                 return httpx2.Response(
                     200,
                     json={

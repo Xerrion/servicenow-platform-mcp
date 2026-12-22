@@ -26,10 +26,16 @@ SYS_ID = "a" * 32
 REQUIRED = {
     "list_tool_packages": [],
     "query": ["table"],
+    "query_by_ids": ["table", "sys_ids", "fields"],
     "describe": [],
     "record_preview": ["action", "table"],
     "apply_change": ["preview_token"],
     "record_read": ["table"],
+    "record_fingerprint": ["table", "sys_id", "fields"],
+    "update_set": ["action"],
+    "workflow": ["action"],
+    "record_version": ["action", "table", "sys_id"],
+    "atf": ["action"],
     "attachment": ["action"],
     "attachment_preview": ["action"],
     "investigate": ["action"],
@@ -123,8 +129,12 @@ async def test_create_needs_no_sys_id_and_null_keeps_preview_default(
         "assigned_to": None,
         "active": False,
     }
+    record = {"sys_id": SYS_ID, **payload}
     created = http_mock.post(f"{TABLE_URL}/sc_req_item").respond(
-        200, json={"result": {"sys_id": SYS_ID, **payload}}
+        200, json={"result": record}
+    )
+    readback = http_mock.get(f"{TABLE_URL}/sc_req_item/{SYS_ID}").respond(
+        200, json={"result": record}
     )
     args: dict[str, Any] = {"action": "create", "table": "sc_req_item", "data": payload}
     response = await _call(server, "record_preview", args, fill_null=fill_null)
@@ -136,7 +146,8 @@ async def test_create_needs_no_sys_id_and_null_keeps_preview_default(
             {"preview_token": response["data"]["preview_token"]},
         )
         assert response["status"] == "success"
-        assert created.call_count == 1
+        assert response["data"]["verification"] == {"status": "verified", "fields": {}}
+        assert created.call_count == readback.call_count == 1
         assert json.loads(created.calls.last.request.content) == payload
         assert created.calls.last.request.headers["content-type"] == "application/json"
     else:
@@ -224,6 +235,18 @@ async def test_null_does_not_bypass_action_requirements_or_explicit_values(
             id="record_read-arguments2-True",
         ),
         pytest.param(
+            True,
+            "record_fingerprint",
+            {"table": "incident", "sys_id": SYS_ID, "fields": ["comments"]},
+            id="record-fingerprint-null-expected",
+        ),
+        pytest.param(
+            True,
+            "query_by_ids",
+            {"table": "incident", "sys_ids": [SYS_ID], "fields": ["sys_id"]},
+            id="query-by-ids-null-options",
+        ),
+        pytest.param(
             False,
             "resolve_choice",
             {"table": "incident", "field": "state"},
@@ -281,6 +304,16 @@ async def test_optional_inputs_reach_all_read_tool_handlers(
     response = await _call(server, tool, arguments, fill_null=fill_null)
     assert response["status"] == "success", response
     assert all(call.request.method == "GET" for call in http_mock.calls)
+    if tool == "record_fingerprint":
+        assert response["data"]["changed"] == []
+        assert response["data"]["unverified"] == ["comments"]
+    if tool == "query_by_ids":
+        assert response["data"] == {
+            "records": [{"sys_id": SYS_ID}],
+            "unresolved_ids": [],
+            "batches_read": 1,
+        }
+        assert "warnings" not in response
     if tool == "query":
         params = http_mock.calls.last.request.url.params
         assert params["sysparm_limit"] == "20"

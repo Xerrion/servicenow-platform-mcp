@@ -58,6 +58,15 @@ _SENSITIVE_PATTERNS: list[re.Pattern[str]] = [
 
 MASK_VALUE = "***MASKED***"
 
+# A sensitive or Authorization key, its separator, and a quoted or unquoted value.
+_SENSITIVE_ASSIGNMENT: re.Pattern[str] = re.compile(
+    r"((?:"
+    + "|".join(pattern.pattern for pattern in _SENSITIVE_PATTERNS)
+    + r"|authorization)[\w.-]*\\?[\"']?\s*[:=]\s*)"
+    r"(?:\"[^\"]*\"?|'[^']*'?|[^\r\n,;&}]+)",
+    re.IGNORECASE,
+)
+
 # Standard limit for internal/metadata queries (not user-facing)
 INTERNAL_QUERY_LIMIT: int = 1000
 
@@ -110,6 +119,11 @@ def mask_sensitive_fields(record: dict[str, Any]) -> dict[str, Any]:
         else:
             masked[key] = value
     return masked
+
+
+def mask_sensitive_text(text: str) -> str:
+    """Mask values assigned to sensitive names in free text, such as ``password=x``."""
+    return _SENSITIVE_ASSIGNMENT.sub(lambda match: match[1] + MASK_VALUE, text)
 
 
 def _mask_value(value: Any) -> Any:

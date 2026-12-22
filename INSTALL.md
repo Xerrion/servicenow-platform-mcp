@@ -19,6 +19,8 @@ You need:
 - Your ServiceNow instance's HTTPS address, such as `https://your-instance.service-now.com`.
 - A public OAuth application's client ID, prepared by your ServiceNow administrator.
 - A ServiceNow account with API access and permission to read the records required for your work.
+- Optional, for PDF text extraction only: Poppler's `pdftotext` (`brew install poppler`, or the
+  `poppler-utils` package on Debian and Ubuntu).
 
 The AI app starts the server on your computer. They communicate through
 **stdio**, a local connection between the two programs. Run the authorization

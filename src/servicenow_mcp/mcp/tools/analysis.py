@@ -42,23 +42,54 @@ def register_tools(
     )
     @describe_tool_parameters(
         {
-            "action": "Select ritm_variables, journal_history, or describe.",
-            "table": "Target table for journal_history, such as incident.",
+            "action": (
+                "Select ritm_variables, journal_history, request_trace, or describe. "
+                "To see why an item looks stuck: call request_trace with its number; "
+                "check observations first."
+            ),
+            "table": (
+                "Target table for journal_history, such as incident. For request_trace: "
+                "sc_request, sc_req_item or sc_task, with sys_id instead of number."
+            ),
             "sys_id": "Record sys_id; use a requested-item ID for ritm_variables.",
-            "fields": "Journal fields: comments, work_notes, or close_notes.",
+            "fields": (
+                "Journal fields: comments, work_notes, or close_notes. "
+                "For request_trace only with include journals."
+            ),
             "since": {
-                "description": "Journal cutoff date; overrides window_days.",
+                "description": (
+                    "Cutoff date; overrides window_days for journals. For request_trace "
+                    "also required when the server's date policy covers a table it reads."
+                ),
                 "format": "date",
                 "pattern": r"^\d{4}-\d{2}-\d{2}$",
             },
             "window_days": "Recent journal window in days; default is 90.",
-            "limit": "Maximum journal rows to return.",
-            "offset": "Zero-based journal result offset.",
+            "limit": (
+                "Maximum journal rows to return. For request_trace: rows per section, "
+                "up to the server limit."
+            ),
+            "offset": (
+                "Zero-based journal result offset. For request_trace: rows to skip in "
+                "each section; use a next_offset from truncation."
+            ),
+            "number": (
+                "For request_trace only: a REQ, RITM or SCTASK number. "
+                "Pass number, or table with sys_id."
+            ),
+            "include": (
+                "For request_trace only: sections to read from items, tasks, approvals, "
+                "variables, journals, attachments, workflow, assets. Default: items, "
+                "tasks, approvals. For workflow history, call the workflow tool with "
+                "action trace."
+            ),
         }
     )
     @tool_handler
     async def analysis(
-        action: Literal["ritm_variables", "journal_history", "describe"],
+        action: Literal[
+            "ritm_variables", "journal_history", "request_trace", "describe"
+        ],
         table: str | None = None,
         sys_id: str | None = None,
         fields: list[str] | None = None,
@@ -66,8 +97,13 @@ def register_tools(
         window_days: int | None = None,
         limit: int | None = None,
         offset: int | None = 0,
+        number: str | None = None,
+        include: list[str] | None = None,
     ) -> CapabilityResult:
-        """Read requested item answers or record journal entries. Use audit for field change history."""
+        """Read requested item answers, record journal entries, or one request tree.
+
+        Use audit for field change history. A missing row means no visible record, not absence.
+        """
         return await capability.analysis(
             action=action,
             table=table,
@@ -77,4 +113,6 @@ def register_tools(
             window_days=window_days,
             limit=limit,
             offset=offset,
+            number=number,
+            include=include,
         )

@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     date_filter_required_tables: str
     httpx_timeout_seconds: float
     metadata_cache_ttl_seconds: int
+    update_set_allowed_sources: dict[str, list[str]]
     sentry_dsn: str
     sentry_environment: str
     def __init__(
@@ -45,12 +46,17 @@ class Settings(BaseSettings):
         date_filter_required_tables: str = ...,
         httpx_timeout_seconds: float = ...,
         metadata_cache_ttl_seconds: int = ...,
+        update_set_allowed_sources: dict[str, list[str]] = ...,
         sentry_dsn: str = ...,
         sentry_environment: str = ...,
         _env_file: EnvFileValue = ...,
     ) -> None: ...
     @classmethod
     def strip_trailing_slash(cls, v: str) -> str: ...
+    @classmethod
+    def validate_update_set_sources(
+        cls, v: dict[str, list[str]]
+    ) -> dict[str, list[str]]: ...
     def validate_auth_credentials(self) -> Settings: ...
     @classmethod
     def validate_oauth_client_id(cls, v: str) -> str: ...

@@ -15,9 +15,13 @@ from servicenow_mcp.capabilities.catalog.contracts import (
     CatalogView,
 )
 from servicenow_mcp.capabilities.changes.models import (
+    MAX_DIFF_CONTEXT_LINES,
     AttachmentCommand,
     CatalogCommand,
     RecordCommand,
+    RecordPreviewFormat,
+    UpdateSetChangeAction,
+    UpdateSetCommand,
 )
 from servicenow_mcp.capabilities.contracts import CapabilityResult
 from servicenow_mcp.mcp.handlers import tool_handler
@@ -53,6 +57,19 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
                 "table": "Target ServiceNow table.",
                 "sys_id": "Record sys_id for update/delete; omit for create.",
                 "data": "Native field/value object for create/update; include mandatory fields.",
+                "preview_format": "The default is full. Only update accepts unified_diff to show changes in visible text fields.",
+                "context_lines": {
+                    "description": "For unified_diff only, set the number of unchanged lines on each side of a change. The default is 3.",
+                    "strict": True,
+                    "ge": 0,
+                    "le": MAX_DIFF_CONTEXT_LINES,
+                },
+                "expected_scope": "Supply global or a scope sys_id with expected_update_set. The server must verify both before it writes.",
+                "expected_update_set": "Supply the update set sys_id with expected_scope. The server does not switch the active update set.",
+                "verify_capture": {
+                    "description": "Check update set capture after the write. The server always checks capture when you supply both expectations.",
+                    "strict": True,
+                },
             }
         )
         @tool_handler
@@ -61,10 +78,25 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
             table: str,
             sys_id: str | None = None,
             data: dict[str, JsonValue] | None = None,
+            preview_format: RecordPreviewFormat | None = "full",
+            context_lines: int | None = None,
+            expected_scope: str | None = None,
+            expected_update_set: str | None = None,
+            verify_capture: bool | None = False,
         ) -> CapabilityResult:
             """Preview a record create, update, or delete without writing it. Review the result and pass its preview_token to apply_change."""
             return await coordinator.preview(
-                RecordCommand(action=action, table=table, sys_id=sys_id, data=data)
+                RecordCommand(
+                    action=action,
+                    table=table,
+                    sys_id=sys_id,
+                    data=data,
+                    preview_format="full" if preview_format is None else preview_format,
+                    context_lines=context_lines,
+                    expected_scope=expected_scope,
+                    expected_update_set=expected_update_set,
+                    verify_capture=False if verify_capture is None else verify_capture,
+                )
             )
 
     if "attachments" in coordinator.families:
@@ -168,6 +200,38 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
                 ),
             )
 
+    if "update_set" in coordinator.families:
+
+        @mcp.tool(annotations=PREVIEW_ANNOTATIONS)
+        @describe_tool_parameters(
+            {
+                "action": (
+                    "retrieve copies one completed set from an approved source to this instance. "
+                    "preview_import starts the platform preview of one imported set. "
+                    "commit applies one previewed set that has no unresolved problems."
+                ),
+                "sys_id": (
+                    "For retrieve, supply the sys_update_set sys_id on the source instance. "
+                    "Otherwise, supply the sys_remote_update_set sys_id on this instance."
+                ),
+                "source_id": "For retrieve only, supply the sys_update_set_source sys_id on this instance.",
+            }
+        )
+        @tool_handler
+        async def update_set_preview(
+            action: UpdateSetChangeAction,
+            sys_id: str,
+            source_id: str | None = None,
+        ) -> CapabilityResult:
+            """Check one update set transport step without starting it. Review the result and pass its preview_token to apply_change.
+
+            Use a separate preview and token for each step. apply_change starts one asynchronous job and returns job.id.
+            Wait until the job ends before the next step. The job state does not verify content.
+            """
+            return await coordinator.preview(
+                UpdateSetCommand(action=action, sys_id=sys_id, source_id=source_id)
+            )
+
     @mcp.tool(annotations=APPLY_ANNOTATIONS)
     @describe_tool_parameters(
         {
@@ -176,5 +240,5 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
     )
     @tool_handler
     async def apply_change(preview_token: str) -> CapabilityResult:
-        """Apply a reviewed record, attachment, or catalog change using its preview_token. Tokens expire after 300 seconds and are single-use, including after failure."""
+        """Apply a reviewed record, attachment, catalog, or update set change using its preview_token. Tokens expire after 300 seconds and are single-use, including after failure."""
         return await coordinator.apply(preview_token)

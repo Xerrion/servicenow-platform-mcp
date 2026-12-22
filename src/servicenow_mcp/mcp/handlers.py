@@ -40,11 +40,20 @@ _SENSITIVE_ARG_KEYS: frozenset[str] = frozenset(
         "api_key",
         "authorization",
         "preview_token",
+        "sys_id",
+        "record_id",
+        "record",
+        "since",
+        "fields",
+        "expected",
+        "expected_scope",
+        "expected_update_set",
         "name",
         "description",
         "file_name",
         "label",
         "element_id",
+        "number",
         # User-supplied content surfaces that may carry PII, credentials, or
         # other sensitive material. ``variables`` (service_catalog catalog-item
         # variables) often holds names, addresses, license keys. ``conditions``

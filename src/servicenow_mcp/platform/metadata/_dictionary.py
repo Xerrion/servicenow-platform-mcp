@@ -136,7 +136,7 @@ class DictionaryRegistry:
                             .in_list("element", batch)
                             .equals("active", "true")
                             .build(),
-                            fields=["element", "internal_type.name"],
+                            fields=["element", "internal_type.name", "max_length"],
                             limit=len(batch),
                         )
                         for row in result.get("records", []):

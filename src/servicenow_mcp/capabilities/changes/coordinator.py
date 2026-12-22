@@ -81,11 +81,12 @@ class ChangeCoordinator:
         self._gate(command)
         await self.auth.get_headers()
         generation = self.auth.authorization_generation
+        capture_before = None
         async with self.clients() as client:
             with require_authorization_generation(generation):
                 if isinstance(command, RecordCommand):
-                    summary, expected = await records.preview(
-                        command, client, self.dictionary
+                    summary, expected, capture_before = await records.preview(
+                        command, client, self.dictionary, self.settings
                     )
                     table = command.table
                 elif isinstance(command, AttachmentCommand):
@@ -111,6 +112,7 @@ class ChangeCoordinator:
                 authorization_generation=generation,
                 fingerprint=expected,
                 owning_table=table,
+                capture_before=capture_before,
             ),
         )
         limitations = [
@@ -145,7 +147,12 @@ class ChangeCoordinator:
             async with self.clients() as client:
                 if isinstance(command, RecordCommand):
                     value = await records.apply(
-                        command, staged.fingerprint, client, self.dictionary
+                        command,
+                        staged.fingerprint,
+                        client,
+                        self.dictionary,
+                        self.settings,
+                        staged.capture_before,
                     )
                 elif isinstance(command, AttachmentCommand):
                     value = await attachments.apply(

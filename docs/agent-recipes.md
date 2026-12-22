@@ -78,6 +78,7 @@ Arguments for `audit`:
 The result is bounded and subject to ACLs and retention.
 For journal entries, use `analysis` with `action="journal_history"` and a native `fields` array.
 For submitted requested-item answers, use `analysis` with `action="ritm_variables"`.
+To trace a whole catalog request from a REQ, RITM or SCTASK number, use `analysis` with `action="request_trace"` and read `observations` first.
 
 ## Inspect a flow contract
 

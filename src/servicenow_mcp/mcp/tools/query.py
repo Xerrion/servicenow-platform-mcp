@@ -1,14 +1,18 @@
 """Native query adapter."""
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from servicenow_mcp.capabilities.contracts import CapabilityResult
+from servicenow_mcp.capabilities.records._query_by_ids import MAX_IDS
 from servicenow_mcp.capabilities.records._query_parsing import (
     AggregateOperation,
+    AutoPagination,
     LabelPair,
 )
+from servicenow_mcp.capabilities.records.presentation import ReferenceFormat
 from servicenow_mcp.capabilities.records.query import QueryCapability
 from servicenow_mcp.mcp.handlers import tool_handler
 from servicenow_mcp.mcp.inputs import describe_tool_parameters
@@ -21,6 +25,13 @@ if TYPE_CHECKING:
     from servicenow_mcp.platform.client import ServiceNowClientProvider
     from servicenow_mcp.platform.metadata._dictionary import DictionaryRegistry
     from servicenow_mcp.platform.metadata.choices import ChoiceRegistry
+
+_READ_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
+)
 
 
 def register_tools(
@@ -39,14 +50,7 @@ def register_tools(
         client_factory=client_factory,
     )
 
-    @mcp.tool(
-        annotations=ToolAnnotations(
-            read_only_hint=True,
-            destructive_hint=False,
-            idempotent_hint=True,
-            open_world_hint=True,
-        ),
-    )
+    @mcp.tool(annotations=_READ_ANNOTATIONS)
     @describe_tool_parameters(
         {
             "table": "ServiceNow table name, such as incident.",
@@ -60,6 +64,9 @@ def register_tools(
             "aggregate": "Operations array: count omits field; avg/sum/min/max require field.",
             "group_by": "Field-name array grouping aggregate results.",
             "resolve_labels": "Array of {field,label}; resolves labels and adds stored-value filters.",
+            "reference_format": "native keeps reference objects; value returns the stored sys_id for fields the dictionary types as reference. Not with display_values or aggregate.",
+            "include_url": "Add record_url, the form link on the configured instance, to each record. Not with aggregate.",
+            "pagination": "List mode only: {mode:auto,page_size,max_records} reads consecutive pages; check pagination.complete. Not with sys_id, aggregate, group_by, or limit.",
         }
     )
     @tool_handler
@@ -75,6 +82,9 @@ def register_tools(
         aggregate: list[AggregateOperation] | None = None,
         group_by: list[str] | None = None,
         resolve_labels: list[LabelPair] | None = None,
+        reference_format: ReferenceFormat | None = "native",
+        include_url: bool | None = False,
+        pagination: AutoPagination | None = None,
     ) -> CapabilityResult:
         """Query records with the Table API or use aggregate for counts, averages, sums, minima, and maxima with the Stats API. Large tables require a recognized date constraint."""
         return await capability.query(
@@ -89,4 +99,37 @@ def register_tools(
             aggregate=aggregate,
             group_by=group_by,
             resolve_labels=resolve_labels,
+            reference_format=reference_format,
+            include_url=include_url,
+            pagination=pagination,
+        )
+
+    @mcp.tool(annotations=_READ_ANNOTATIONS)
+    @describe_tool_parameters(
+        {
+            "table": "ServiceNow table name, such as incident.",
+            "sys_ids": "Known record sys_ids, 1 to 1000; repeats are removed and records keep this order.",
+            "fields": "Explicit field-name array to return; * is not accepted. sys_id is returned only if listed.",
+            "reference_format": "native keeps reference objects; value returns the stored sys_id for fields the dictionary types as reference.",
+            "include_url": "Add record_url, the form link on the configured instance, to each record.",
+            "since": "UTC time YYYY-MM-DD HH:mm:ss; adds sys_created_on>= to every batch. Required for tables that require a date filter.",
+        }
+    )
+    @tool_handler
+    async def query_by_ids(
+        table: str,
+        sys_ids: Annotated[list[str], Field(min_length=1, max_length=MAX_IDS)],
+        fields: Annotated[list[str], Field(min_length=1)],
+        reference_format: ReferenceFormat | None = "native",
+        include_url: bool | None = False,
+        since: str | None = None,
+    ) -> CapabilityResult:
+        """Read known records by sys_id in batches. Returns records in input order, unresolved_ids for ids that are missing or not visible, and batches_read. Fails as a whole if any batch fails."""
+        return await capability.query_by_ids(
+            table=table,
+            sys_ids=sys_ids,
+            fields=fields,
+            reference_format=reference_format,
+            include_url=include_url,
+            since=since,
         )

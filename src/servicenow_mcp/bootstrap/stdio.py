@@ -27,6 +27,8 @@ from servicenow_mcp.mcp.tools import (
     record_read,
     resolve_choice,
     service_catalog,
+    update_set,
+    workflow,
 )
 from servicenow_mcp.packages import get_package, list_packages
 from servicenow_mcp.platform.client import ServiceNowClientFactory
@@ -107,6 +109,12 @@ def create_mcp_server(settings: Settings | None = None) -> NativeMCPServer:
             server, settings, auth, choices, dictionary, clients
         ),
         "record_read": lambda: record_read.register_tools(
+            server, settings, auth, dictionary, clients
+        ),
+        "update_set": lambda: update_set.register_tools(
+            server, settings, auth, dictionary, clients
+        ),
+        "workflow": lambda: workflow.register_tools(
             server, settings, auth, dictionary, clients
         ),
         "describe": lambda: describe.register_tools(

@@ -58,13 +58,15 @@ async def test_each_group_exposes_only_its_own_tools(settings: Settings) -> None
             assert server.name == "servicenow-platform-mcp"
             names = {tool.name for tool in await server.list_tools()}
         expected = {
-            "record_write": "record_preview",
-            "attachment_write": "attachment_preview",
-            "service_catalog_write": "service_catalog_preview",
-        }.get(group, group)
-        assert names == {"list_tool_packages", expected} | (
-            {"apply_change"} if group in CHANGE_GROUPS else set()
-        ), group
+            "query": {"query", "query_by_ids"},
+            "record_read": {"record_read", "record_fingerprint"},
+            "record_write": {"record_preview"},
+            "attachment_write": {"attachment_preview"},
+            "service_catalog_write": {"service_catalog_preview"},
+        }.get(group, {group})
+        if group in CHANGE_GROUPS:
+            expected.add("apply_change")
+        assert names == {"list_tool_packages", *expected}, group
 
 
 async def test_apply_registered_once_for_multiple_groups(settings: Settings) -> None:

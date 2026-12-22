@@ -69,12 +69,9 @@ class TestInlineRecordWrite:
 
     async def test_write_schema_has_only_inline_input(self, server: MCPServer) -> None:
         schemas = {tool.name: tool for tool in await server.list_tools()}
-        assert set(schemas["record_preview"].input_schema["properties"]) == {
-            "action",
-            "table",
-            "sys_id",
-            "data",
-        }
+        inputs = schemas["record_preview"].input_schema["properties"]
+        assert "script_path" not in inputs
+        assert any(branch.get("type") == "object" for branch in inputs["data"]["anyOf"])
 
     @pytest.mark.parametrize(
         "action,preview,content",
@@ -144,7 +141,7 @@ class TestInlineRecordWrite:
         )
         url = f"{BASE_URL}/u_widget" + (f"/{SYS_ID}" if action == "update" else "")
         if action == "update":
-            http_mock.get(url).respond(
+            current = httpx2.Response(
                 200,
                 json={
                     "result": {
@@ -154,6 +151,10 @@ class TestInlineRecordWrite:
                     },
                 },
             )
+            stored = httpx2.Response(
+                200, json={"result": {"sys_id": SYS_ID, **payload}}
+            )
+            http_mock.get(url).mock(side_effect=[current, current, stored])
         change = http_mock.route(
             method="POST" if action == "create" else "PATCH", url=url
         ).respond(
@@ -200,6 +201,10 @@ class TestInlineRecordWrite:
                 ]
                 == "error"
             )
+        assert result["data"]["verification"] == {
+            "status": "unverified",
+            "fields": {"password": {"status": "unverified", "reason": "not_visible"}},
+        }
         assert change.call_count == 1
         assert json.loads(change.calls[0].request.content) == payload
         metadata_calls = [
@@ -209,7 +214,7 @@ class TestInlineRecordWrite:
         ]
         for call in metadata_calls:
             assert call.request.url.params["sysparm_fields"] in {
-                "element,internal_type.name",
+                "element,internal_type.name,max_length",
                 "element,mandatory",
             }
         expected_metadata_calls = 4 if action == "create" else 2
@@ -223,7 +228,11 @@ class TestInlineRecordWrite:
         mock_metadata({"active": "boolean"})
         url = f"{BASE_URL}/sys_script/{SYS_ID}"
         current = {"sys_id": SYS_ID, "script": "doNotChange();", "active": True}
-        http_mock.get(url).respond(200, json={"result": current})
+        before = httpx2.Response(200, json={"result": current})
+        stored = httpx2.Response(
+            200, json={"result": {"sys_id": SYS_ID, "active": "0"}}
+        )
+        http_mock.get(url).mock(side_effect=[before, before, stored])
         change = http_mock.patch(url).respond(
             200, json={"result": {**current, "active": False}}
         )
@@ -242,6 +251,12 @@ class TestInlineRecordWrite:
             await tools["apply_change"](preview_token=result["data"]["preview_token"])
         )
         assert applied["data"]["record"]["script"] == current["script"]
+        assert applied["data"]["verification"] == {"status": "verified", "fields": {}}
+        assert [
+            call.request.method
+            for call in http_mock.calls
+            if call.request.url.path.endswith(f"/{SYS_ID}")
+        ] == ["GET", "GET", "PATCH", "GET"]
         assert json.loads(change.calls[0].request.content) == {"active": False}
         metadata_calls = [
             call
@@ -255,7 +270,7 @@ class TestInlineRecordWrite:
         )
         assert (
             metadata_calls[0].request.url.params["sysparm_fields"]
-            == "element,internal_type.name"
+            == "element,internal_type.name,max_length"
         )
 
     @pytest.mark.parametrize(

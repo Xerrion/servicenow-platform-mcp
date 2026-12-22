@@ -16,6 +16,9 @@ from servicenow_mcp.capabilities.catalog.contracts import (
 from servicenow_mcp.capabilities.contracts import CapabilityError, validate_payload
 from servicenow_mcp.validation import validate_identifier, validate_sys_id
 
+MAX_DIFF_CONTEXT_LINES = 10
+RecordPreviewFormat = Literal["full", "unified_diff"]
+
 
 class Command(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
@@ -29,10 +32,42 @@ class RecordCommand(Command):
     table: str
     sys_id: str | None = None
     data: dict[str, JsonValue] | None = Field(default=None, repr=False)
+    preview_format: RecordPreviewFormat = "full"
+    context_lines: int | None = Field(
+        default=None, strict=True, ge=0, le=MAX_DIFF_CONTEXT_LINES
+    )
+    expected_scope: str | None = Field(default=None, repr=False)
+    expected_update_set: str | None = Field(default=None, repr=False)
+    verify_capture: bool = Field(default=False, strict=True)
+
+    @property
+    def capture_requested(self) -> bool:
+        return self.verify_capture or self.expected_update_set is not None
+
+    @model_validator(mode="after")
+    def check_context(self) -> Self:
+        scope, update_set = self.expected_scope, self.expected_update_set
+        if scope is None and update_set is None:
+            return self
+        if scope is None or update_set is None:
+            missing = "expected_scope" if scope is None else "expected_update_set"
+            raise CapabilityError(
+                "Supply expected_scope and expected_update_set together.",
+                missing_arguments=[missing],
+            )
+        if scope != "global" and not re.fullmatch(r"[0-9a-f]{32}", scope):
+            raise CapabilityError("expected_scope must be 'global' or a scope sys_id.")
+        if not re.fullmatch(r"[0-9a-f]{32}", update_set):
+            raise CapabilityError("expected_update_set must be an update set sys_id.")
+        return self
 
     @model_validator(mode="after")
     def check_action(self) -> Self:
         validate_identifier(self.table)
+        if self.preview_format == "unified_diff" and self.action != "update":
+            raise CapabilityError("preview_format=unified_diff requires action=update.")
+        if self.context_lines is not None and self.preview_format != "unified_diff":
+            raise CapabilityError("context_lines requires preview_format=unified_diff.")
         if self.action == "create":
             if self.sys_id is not None or self.data is None:
                 raise CapabilityError(
@@ -204,12 +239,20 @@ ChangeCommand = Annotated[
 ]
 
 
+class CaptureRevision(Command):
+    sys_id: str = Field(repr=False)
+    update_set: str = Field(repr=False)
+    sys_mod_count: str
+    sys_updated_on: str
+
+
 class StagedChange(Command):
     command: ChangeCommand = Field(repr=False)
     instance: str
     authorization_generation: int
     fingerprint: str | None = None
     owning_table: str | None = None
+    capture_before: tuple[CaptureRevision, ...] | None = Field(default=None, repr=False)
 
 
 class ChangePreview(BaseModel):

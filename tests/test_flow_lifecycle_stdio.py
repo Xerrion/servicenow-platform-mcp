@@ -53,7 +53,6 @@ async def test_full_stdio_retains_flow_reads_and_rejects_flow_preview(tmp_path):
         ):
             await session.initialize()
             names = {tool.name for tool in (await session.list_tools()).tools}
-            assert len(names) == 17
             assert "flow_preview" not in names
             assert {
                 "flow",

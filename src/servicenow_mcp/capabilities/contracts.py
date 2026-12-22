@@ -32,6 +32,10 @@ class Pagination(BaseModel):
     offset: int | None = None
     limit: int | None = None
     total: int | None = None
+    pages_read: int | None = None
+    returned: int | None = None
+    complete: bool | None = None
+    next_offset: int | None = None
 
 
 class CapabilityResult(BaseModel):
@@ -63,7 +67,7 @@ class CapabilityResult(BaseModel):
 
 def result(
     data: Any,
-    pagination: dict[str, int] | None = None,
+    pagination: dict[str, int | bool] | None = None,
     warnings: list[str] | None = None,
     truncation: dict[str, Any] | None = None,
 ) -> CapabilityResult:

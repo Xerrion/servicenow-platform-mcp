@@ -10,6 +10,7 @@ from servicenow_mcp.capabilities.contracts import CapabilityError
 from servicenow_mcp.capabilities.records._query_parsing import (
     AggregateOperation,
     AggregatePlan,
+    AutoPagination,
     LabelPair,
     Projection,
     extract_query_fields,
@@ -19,6 +20,7 @@ from servicenow_mcp.capabilities.records._query_parsing import (
     parse_label_pairs,
     parse_projection,
 )
+from servicenow_mcp.capabilities.records.presentation import ReferenceFormat
 from servicenow_mcp.policy import check_table_access, enforce_query_safety
 from servicenow_mcp.telemetry import current_tool_trace, timeout_phase
 from servicenow_mcp.validation import validate_identifier, validate_sys_id
@@ -71,8 +73,20 @@ def check_mode_conflicts(
     sys_id: str | None,
     aggregate: list[AggregateOperation] | None,
     group_by: list[str] | None,
+    display_values: bool = False,
+    reference_format: ReferenceFormat = "native",
+    include_url: bool = False,
 ) -> None:
-    """Reject mutually exclusive query modes before platform requests."""
+    """Reject mutually exclusive query modes and options before platform requests."""
+    if aggregate and (reference_format != "native" or include_url):
+        return error_response(
+            "reference_format and include_url apply to records; aggregate mode returns statistics."
+        )
+    if reference_format == "value" and display_values:
+        return error_response(
+            "Cannot combine reference_format='value' with display_values=true; "
+            "display values replace the stored reference ids."
+        )
     if sys_id and aggregate:
         return error_response(
             "Cannot combine sys_id with aggregate; sys_id mode fetches a single record."
@@ -84,6 +98,39 @@ def check_mode_conflicts(
     if group_by and not aggregate:
         return error_response(
             "group_by requires aggregate to be set (aggregate mode only)."
+        )
+    return None
+
+
+def check_auto_pagination(
+    pagination: AutoPagination | None,
+    sys_id: str | None,
+    aggregate: list[AggregateOperation] | None,
+    group_by: list[str] | None,
+    limit: int,
+    offset: int,
+    settings: Settings,
+) -> None:
+    """Reject automatic pagination outside plain list mode before platform requests."""
+    if pagination is None:
+        return None
+    if sys_id:
+        return error_response(
+            "Cannot combine pagination with sys_id; pagination applies to list mode."
+        )
+    if aggregate or group_by:
+        return error_response(
+            "Cannot combine pagination with aggregate or group_by; pagination applies to list mode."
+        )
+    if limit != 20:
+        return error_response(
+            "Cannot combine limit with pagination; use pagination.page_size and pagination.max_records."
+        )
+    if offset < 0:
+        return error_response("offset must not be negative.")
+    if pagination.page_size > settings.max_row_limit:
+        return error_response(
+            f"pagination.page_size must not exceed the configured MAX_ROW_LIMIT of {settings.max_row_limit}."
         )
     return None
 

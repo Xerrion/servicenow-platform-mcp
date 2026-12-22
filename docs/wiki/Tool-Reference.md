@@ -17,10 +17,127 @@ provide `fields`; `"*"` selects all fields. Use `encoded_query` to filter,
 `limit` and `offset` to page, or `order_by` to sort. Use `aggregate` and
 `group_by` for totals. Some large tables require a date filter.
 
+By default a reference field is the object ServiceNow returns, such as
+`{"value": "<sys_id>", "link": "<API URL>"}`. Set `reference_format` to
+`"value"` to receive only the stored sys_id of each field that the dictionary
+confirms as a reference. Empty and masked values stay as returned. A field with
+an unconfirmed type stays unchanged and produces a warning. This format cannot
+be combined with `display_values`. Set `include_url` to `true` to add
+`record_url`, a link to the record form on the configured instance, to each
+record. A hidden `sys_id` gives no link, and an existing `record_url` field is
+never replaced. Neither option applies to `aggregate`.
+
+A list returns one page by default. To read several pages in one call, set
+`pagination` to `{"mode": "auto", "page_size": 100, "max_records": 2000}`.
+`page_size` can be at most the configured row limit, and `max_records` can be
+at most 10,000. Auto pagination applies only to lists. Do not combine it with
+`sys_id`, `aggregate`, a `limit` other than the default, or a negative
+`offset`. The server adds `sys_id` as the last sort key, so equal sort values
+keep a stable order. A call reads at most 100 pages and 2 MiB of returned data.
+
+Check `pagination.complete` before you treat the rows as everything that
+matched. It is `true` only when the call read every offset from 0 to a stable
+`total` without a short page, an empty page or a repeated `sys_id`. Pages are
+read separately, so `true` does not mean a transactional snapshot: records can
+change between pages. When the result is not complete, `truncation.reason`
+says why and `truncation.next_offset` and `pagination.next_offset` give the
+offset to continue from.
+
+| Reason             | Meaning                                                      |
+| ------------------ | ------------------------------------------------------------ |
+| `max_records`      | The record limit was reached.                                |
+| `max_pages`        | The 100-page limit was reached.                              |
+| `size_limit`       | The next whole page would exceed 2 MiB. It was not returned. |
+| `coverage_unknown` | The response gave no total, so the end cannot be confirmed.  |
+| `incomplete_pages` | A page was short, empty or repeated a record.                |
+
+If the first page alone is too large, the call fails with `PAGE_TOO_LARGE`.
+Request fewer fields or a smaller `page_size`. If a later page fails, the call
+fails and names only the offset of that page. It returns no partial rows and
+does not retry.
+
 Arguments for `query`:
 
 ```json
 { "table": "incident", "fields": ["number", "short_description"], "limit": 5 }
+```
+
+### `query_by_ids`
+
+Read several known records by `sys_id` in one call. It belongs to the `query`
+group. Provide `table`, 1 to 1,000 `sys_ids` and an explicit `fields` list;
+`"*"` is not accepted. The server removes repeated ids, keeps the first
+occurrence, and checks every id before it sends any request. Ids are read in
+batches of 50, or the configured row limit if that is lower.
+
+`reference_format` and `include_url` work as for `query`. Set `since` to a UTC
+time in the form `YYYY-MM-DD HH:mm:ss` to add `sys_created_on>=` to every
+batch. A table that requires a date filter also requires `since`.
+
+The result has three parts:
+
+- `records`: the records found, in the order you supplied the ids.
+- `unresolved_ids`: the ids without a record, in input order. A record that does
+  not exist and one you cannot see look the same.
+- `batches_read`: the number of requests made.
+
+If any batch fails, the call fails with the batch number and returns no
+records. If the records exceed 2 MiB, the call fails with `PAGE_TOO_LARGE`;
+request fewer fields or ids. The call does not retry.
+
+Arguments for `query_by_ids`:
+
+```json
+{
+  "table": "sys_user",
+  "sys_ids": ["00000000000000000000000000000000", "11111111111111111111111111111111"],
+  "fields": ["user_name", "name"]
+}
+```
+
+### `workflow`
+
+Inspect classic Workflow Engine workflows and trace one requested item. It
+reads the `wf_*` tables. Use `flow` for Flow Designer. Choose an `action`:
+
+- `inspect` reads one workflow. Provide either its exact `name` or its
+  `sys_id`. `version` is `published` (the default) or the `sys_id` of one of the
+  workflow's versions. The result lists the workflow, all visible versions,
+  activities with their variable names, transitions with their conditions, the
+  catalog items bound to the workflow, and `script_references`.
+- `trace` shows what happened to one requested item. Provide `record`, either
+  a RITM number or an `sc_req_item` `sys_id`. The result lists each visible
+  workflow context with the version it actually ran, not the version that is
+  published now. It also lists the possible transitions of that version and
+  the observed history, oldest first.
+
+To debug an item, call `trace` first. Then call `inspect` with the returned
+workflow and version ids.
+
+Script text is not returned by default. Set `include_scripts` to `true` to
+receive the text of confirmed script variables. Each script is cut at 32 KiB
+and a call returns at most 128 KiB of script text; a cut script has
+`truncated: true`. Values are masked by their variable name too.
+`script_references` lists class names found in `new Name(` calls. They are
+candidates, not proof that the code runs.
+
+If `inspect` cannot choose one workflow or version, the call fails with
+`AMBIGUOUS_MATCH` and lists the candidates in `outcome`. Repeat the call with a
+`sys_id`. If no version is published, it fails with `NO_PUBLISHED_VERSION` and
+lists the versions in `outcome`. Pass one of those ids as `version`. The server
+never picks the most recently updated version.
+
+History tables vary between instances. If the history columns cannot be
+verified, `trace` still returns the contexts, sets `history_available` to
+`false` and warns that steps are missing. A missing or hidden row is not proof
+that a record does not exist. Use `since` (`YYYY-MM-DD HH:mm:ss`, UTC) where a
+table requires a date filter. `limit` and `offset` apply to each section, and
+`truncation` names the offset to continue from.
+
+Arguments for `workflow`:
+
+```json
+{ "action": "trace", "record": "RITM0010001" }
 ```
 
 ### `describe`
@@ -39,7 +156,9 @@ Arguments for `describe`:
 
 Read one record by `sys_id` or an exact value in its `name` field. Provide its
 `table`. The optional `fields` list selects returned fields. Use `query` for
-several records or to find an incident by number.
+several records or to find an incident by number. `reference_format` and
+`include_url` work as for `query`; the link is returned as `record_url` beside
+`sys_id`.
 
 Arguments for `record_read`:
 
@@ -50,6 +169,96 @@ Arguments for `record_read`:
   "fields": ["number", "short_description"]
 }
 ```
+
+### `record_fingerprint`
+
+Compare selected fields without returning their contents. Use the `record_read`
+group. Supply a `table`, a `sys_id`, and a nonempty list of unique, direct
+field names. Wildcards and dot-walked paths are not supported.
+
+Arguments for `record_fingerprint`:
+
+```json
+{
+  "table": "sp_widget",
+  "sys_id": "00000000000000000000000000000000",
+  "fields": ["client_script", "script"]
+}
+```
+
+To compare two instances, run this call on the source connection. On the target
+connection, repeat the call with the same arguments and add an `expected`
+object containing only `table`, `sys_id`, and `fields` from the first result's
+`data`. The table and record ID must match. Each server reads its own instance.
+
+Each entry in the returned `fields` contains a SHA-256 digest (`sha256`), the
+UTF-8 byte count (`length`), and a `type` (`text`, `bool`, or `null`). Text
+preserves whitespace and line endings. Reference fields use the stored ID.
+Boolean values use `true` or `false`, and null uses `null`.
+
+`changed` lists differences in type or digest. Without `expected`, it is empty.
+Check `unverified` on both results: masked, missing, or otherwise unverifiable
+fields do not establish equality. Fields outside the selection, such as
+`sys_updated_on`, do not affect the comparison.
+
+### `update_set`
+
+Inspect update sets and compare captured fields with the current records on
+this connection. This read-only tool does not move, preview, or commit a set.
+
+- `current` reports whether the server can establish the active scope and
+  update set for this authenticated request. The available REST APIs do not
+  establish that context. The tool returns `verified: false` and `null` for
+  `scope`, `update_set`, and `source`. It never changes user preferences.
+- `list` returns local sets, most recently updated first. Omit `sys_id`.
+- `inspect` takes a local set `sys_id`. It lists children, Customer Updates,
+  and duplicate names on the visible page without retrieving XML.
+- `verify_capture` takes a local set `sys_id`, `table`, and `record_id`. It
+  checks the exact Customer Update name in the requested local set. A unique
+  match supplies `customer_update_id` and `actual_update_set`. The separate
+  `matches` list shows history across sets. Its `limit` and `offset` do not
+  restrict the local check, even when the selected entry is on another page.
+- `compare` checks the current page of Customer Updates in a local set.
+  A matching record is `unverified` if the page skips or omits results: another
+  page could contain the same name. Visible differences still show `mismatch`.
+  Use `verify_capture` for a single record to check its name across sets.
+- `transport_status` takes an imported set `sys_id` and returns its state,
+  timestamps, and linked Customer Updates. Even `committed` does not verify
+  the contents.
+- `preview_problems` lists visible problems for an imported set `sys_id`.
+  It does not start a platform preview. Status values are reported as stored.
+
+Arguments for `update_set`:
+
+```json
+{
+  "action": "verify_capture",
+  "sys_id": "00000000000000000000000000000000",
+  "table": "sp_widget",
+  "record_id": "11111111111111111111111111111111",
+  "fields": ["client_script", "script"]
+}
+```
+
+For `compare` and `verify_capture`, specify unique direct `fields` or omit
+`fields` to use script fields identified by the dictionary. The tool compares
+stored values without returning XML or field contents. It accepts up to 2 MiB
+of UTF-8 per XML payload and rejects DTDs and entity declarations.
+If the XML contains one identifiable primary record and related records, only
+the primary record is compared. A warning and `related_records_excluded`
+report how many related records were skipped. Multiple primary candidates
+cannot establish a match. A structured XML field is `unverified` if selected;
+it does not prevent comparison of other fields.
+
+`capture_status` distinguishes matching evidence (`verified`), different
+content (`mismatch`), a match only in another set (`different_set`), no visible
+match (`not_observed`), multiple candidates (`ambiguous`), and insufficient
+evidence (`unverified`). A DELETE requires a matching deletion entry. Neither
+an inaccessible record nor a missing record proves deletion. A matching
+snapshot does not establish when a change was captured.
+
+`limit` (default 20) and `offset` (default 0) apply to each listed section.
+Check `warnings` and `truncation` before drawing conclusions from a page.
 
 ### `resolve_choice`
 
@@ -75,6 +284,40 @@ with the parent record and exact `file_name`.
 Use `ritm_variables` for a requested item's answers. Use `journal_history` for
 journal entries such as comments and work notes. Supply the record `sys_id` and,
 for journal history, its `table`. `describe` lists available actions.
+
+Use `request_trace` to read a whole catalog request in one call. Give either a
+`number` (`REQ`, `RITM` or `SCTASK` followed by digits) or `table` and `sys_id`
+for an `sc_request`, `sc_req_item` or `sc_task`. The server follows the
+`request_item` and `request` references up to the request and returns every
+item and task below it. `root` is the request and `selected` is the record you
+asked for. Rows are linked by `sys_id`, and `active` and `state` are the stored
+values. Check `observations` first.
+
+`include` selects sections. The default is `items`, `tasks` and `approvals`.
+Add `variables`, `journals`, `attachments`, `workflow` or `assets` as needed.
+Journal text is returned only when you include `journals`. Attachments return
+metadata only. `workflow` lists the contexts of each item; use the `workflow`
+tool with `trace` for the step history. `limit` and `offset` apply to each
+section, and `truncation` names the offset to continue from. `since`
+(`YYYY-MM-DD`) overrides the 90-day journal window. A table that requires a
+date filter and that an included section reads also requires `since`.
+
+`observations` lists facts about stored values, each with a `code` and the
+affected `ids`:
+
+| Code                           | Meaning                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `CLOSED_ITEM_OPEN_TASK`        | An item is not active, but one of its tasks is.                             |
+| `ACTIVE_REQUEST_NO_OPEN_ITEMS` | The request is active, but no item is.                                      |
+| `CLOSED_ITEM_SKIPPED_TASK`     | An item is not active and one of its tasks has the confirmed skipped state. |
+| `APPROVED_NO_ACTIVITY`         | An approval is approved and no visible item or task shows later activity.   |
+| `UNRESOLVED_RELATION`          | A reference points to a record that is not visible.                         |
+
+An observation appears only when every section it depends on is complete. If a
+section is partial or a parent is hidden, the result warns and draws no
+negative conclusion. The trace does not decide whether something was delivered
+or cancelled. `NOT_FOUND` means no visible record matches, not that none
+exists. `AMBIGUOUS_MATCH` lists candidates in `outcome`.
 
 Arguments for `analysis`:
 
@@ -166,6 +409,51 @@ Prepare `create`, `update`, or `delete` for a `table`. For an update or delete,
 provide the record `sys_id`. For a create or update, provide a `data` object
 with the fields and values.
 
+For `string` fields with a known positive `max_length`, the server checks the
+character count at preview and again before writing. It never shortens the
+input. If a value is too long, `FIELD_LENGTH_EXCEEDED` reports `field`,
+`max_length`, and `provided_length` in `error.outcome`. No record is written.
+Correct the value and create a new preview, even if the limit changed after
+the first preview.
+
+Set `verify_capture` to `true` to check for a new or changed Customer Update
+when you apply this preview. This option does not select a scope or update set.
+For updates and deletes, the preview records the visible Customer Update
+revisions. Before writing, the server checks the XML of up to eight existing
+Customer Updates, prioritizing the expected set and then recent revisions.
+A create uses the ID returned by the write.
+
+To require a specific context, supply **both** `expected_scope` (`global` or a
+scope ID) and `expected_update_set` (a local set ID). These inputs also request
+capture verification. The server requires evidence of the effective session
+and a matching in-progress set at preview and immediately before the write.
+A mismatch stops the change with `CONTEXT_MISMATCH`. Without a documented way
+to establish the session, strict binding stops with `CONTEXT_UNVERIFIED`.
+A saved preference or the browser's update set picker is not proof.
+
+For an update, `preview_format` defaults to `full` (old and new values). Set it
+to `unified_diff` to see changed lines in text fields. Only this format accepts
+`context_lines` (0–10, default 3). Other values and masked fields keep the
+`old` and `new` format.
+
+Each text diff in `summary.diff` is limited to 32 KiB of UTF-8 and ends on a
+complete line. If `truncated` is `true`, review the full change before applying
+it. Always submit the complete replacement text in `data`. The preview format
+never changes what `apply_change` writes.
+
+Arguments for `record_preview`:
+
+```json
+{
+  "action": "update",
+  "table": "incident",
+  "sys_id": "00000000000000000000000000000000",
+  "data": { "description": "First line\nRevised line\nLast line\n" },
+  "preview_format": "unified_diff",
+  "context_lines": 1
+}
+```
+
 ### `attachment_preview`
 
 Prepare `upload` or `delete`. An upload needs the parent `table`,
@@ -186,6 +474,32 @@ Pass the reviewed `preview_token` to apply a prepared change. A token expires
 after 300 seconds and can be used once, including after a failed attempt. If the
 result is `UNKNOWN_OUTCOME`, check the target in ServiceNow before preparing
 another change. Do not replay the request automatically.
+
+After a successful record change, the server reads the target once. Check
+`data.verification.status` separately from the write result:
+
+- `verified`: all submitted fields matched the stored values.
+- `mismatch`: a value or record ID differed, or a deleted record was still visible.
+- `unverified`: the read failed or a field could not be checked.
+- `not_visible`: the read after a delete returned HTTP 404. This does not prove
+  the record was physically deleted.
+
+`data.verification.fields` lists only differences and fields the server could
+not check. It reports `value_changed`, `possible_truncation` (a shorter,
+nonempty prefix), or `not_visible` without returning field values. A mismatch
+takes precedence over an unreadable field. Check the record before deciding
+whether another change is needed. The server never retries the write.
+
+If you requested capture verification, check `data.verification.capture`
+separately. `capture_status` describes the observed Customer Update, not the
+success of the write. The comparison uses the stored values from the same
+readback. For an existing Customer Update, a change to the timestamp or
+revision counter alone is not enough. Identical XML gives `not_observed`.
+If the earlier XML could not be checked, a reused ID gives `unverified`.
+`not_observed` can mean registration is delayed. Use the returned `table` and
+`record_id` with `update_set` and `action: "verify_capture"` on the intended
+local set. That lookup checks the current snapshot, not when it was captured.
+Do not replay the write or move Customer Updates automatically.
 
 ## List packages
 

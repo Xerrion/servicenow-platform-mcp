@@ -23,7 +23,9 @@ MCP_TOOL_PACKAGE=query,describe,record_read,record_write
 
 Read groups are `query`, `describe`, `record_read`, `attachment`,
 `investigate`, `resolve_choice`, `service_catalog`, `analysis`, `audit`,
-`flow`, `code_search`, and `cmdb`.
+`flow`, `code_search`, `cmdb`, `update_set`, and `workflow`.
+The `query` group includes both `query` and `query_by_ids`.
+The `record_read` group includes both `record_read` and `record_fingerprint`.
 
 Write groups are `record_write`, `attachment_write`, and
 `service_catalog_write`. Each adds its preview tool and `apply_change`. Select

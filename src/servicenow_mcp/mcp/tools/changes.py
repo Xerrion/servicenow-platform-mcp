@@ -15,9 +15,11 @@ from servicenow_mcp.capabilities.catalog.contracts import (
     CatalogView,
 )
 from servicenow_mcp.capabilities.changes.models import (
+    MAX_DIFF_CONTEXT_LINES,
     AttachmentCommand,
     CatalogCommand,
     RecordCommand,
+    RecordPreviewFormat,
 )
 from servicenow_mcp.capabilities.contracts import CapabilityResult
 from servicenow_mcp.mcp.handlers import tool_handler
@@ -53,6 +55,19 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
                 "table": "Target ServiceNow table.",
                 "sys_id": "Record sys_id for update/delete; omit for create.",
                 "data": "Native field/value object for create/update; include mandatory fields.",
+                "preview_format": "The default is full. Only update accepts unified_diff to show changes in visible text fields.",
+                "context_lines": {
+                    "description": "For unified_diff only, set the number of unchanged lines on each side of a change. The default is 3.",
+                    "strict": True,
+                    "ge": 0,
+                    "le": MAX_DIFF_CONTEXT_LINES,
+                },
+                "expected_scope": "Supply global or a scope sys_id with expected_update_set. The server must verify both before it writes.",
+                "expected_update_set": "Supply the update set sys_id with expected_scope. The server does not switch the active update set.",
+                "verify_capture": {
+                    "description": "Check update set capture after the write. The server always checks capture when you supply both expectations.",
+                    "strict": True,
+                },
             }
         )
         @tool_handler
@@ -61,10 +76,25 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
             table: str,
             sys_id: str | None = None,
             data: dict[str, JsonValue] | None = None,
+            preview_format: RecordPreviewFormat | None = "full",
+            context_lines: int | None = None,
+            expected_scope: str | None = None,
+            expected_update_set: str | None = None,
+            verify_capture: bool | None = False,
         ) -> CapabilityResult:
             """Preview a record create, update, or delete without writing it. Review the result and pass its preview_token to apply_change."""
             return await coordinator.preview(
-                RecordCommand(action=action, table=table, sys_id=sys_id, data=data)
+                RecordCommand(
+                    action=action,
+                    table=table,
+                    sys_id=sys_id,
+                    data=data,
+                    preview_format="full" if preview_format is None else preview_format,
+                    context_lines=context_lines,
+                    expected_scope=expected_scope,
+                    expected_update_set=expected_update_set,
+                    verify_capture=False if verify_capture is None else verify_capture,
+                )
             )
 
     if "attachments" in coordinator.families:

@@ -119,7 +119,15 @@ def compare_saved(
         )
     known = {field.name: field.internal_type for field in metadata}
     selected, projection = _selection(table, fields, known)
-    result = _compare_values(table, record_id, captured, saved, selected, projection)
+    result = _compare_values(
+        table,
+        record_id,
+        captured,
+        saved,
+        selected,
+        projection,
+        carriage_returns="\r" in payload,
+    )
     return _with_related(result, excluded)
 
 
@@ -211,7 +219,13 @@ async def compare_update(
         return parsed
     captured, excluded = parsed
     result = await _compare_record(
-        client, dictionary, table, record_id, captured, fields
+        client,
+        dictionary,
+        table,
+        record_id,
+        captured,
+        fields,
+        carriage_returns="\r" in payload,
     )
     return _with_related(result, excluded)
 
@@ -223,6 +237,8 @@ async def _compare_record(
     record_id: str,
     captured: dict[str, str],
     fields: list[str] | None,
+    *,
+    carriage_returns: bool,
 ) -> dict[str, Any]:
     try:
         definitions = await dictionary.get_all_fields(table)
@@ -247,7 +263,15 @@ async def _compare_record(
             live = await client.get_record(table, record_id, fields=projection)
         except ServiceNowMCPError, httpx2.HTTPError:
             return _unverified(fields, "The target record could not be read.")
-    return _compare_values(table, record_id, captured, live, selected, projection)
+    return _compare_values(
+        table,
+        record_id,
+        captured,
+        live,
+        selected,
+        projection,
+        carriage_returns=carriage_returns,
+    )
 
 
 def _selection(
@@ -277,6 +301,8 @@ def _compare_values(
     live: dict[str, Any] | None,
     selected: dict[str, str],
     projection: list[str],
+    *,
+    carriage_returns: bool,
 ) -> dict[str, Any]:
     if not projection:
         return _unverified(list(selected), "No comparable target fields were visible.")
@@ -298,6 +324,14 @@ def _compare_values(
     comparison = compare_fields(current, selected, expected)
     changed = comparison["changed"]
     unverified = comparison["unverified"]
+    if changed and carriage_returns:
+        types = {name: selected[name] for name in changed}
+        stored = ExpectedFingerprint(
+            table=table,
+            sys_id=record_id,
+            fields=compare_fields(current, types, None)["fields"],
+        )
+        changed, _ = _captured_changes(before, types, stored, carriage_returns)
     status = "verified"
     if changed:
         status = "mismatch"

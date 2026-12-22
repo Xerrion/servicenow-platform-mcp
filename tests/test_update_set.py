@@ -14,6 +14,7 @@ from servicenow_mcp.capabilities._table_read import Reader, ref
 from servicenow_mcp.capabilities.contracts import CapabilityError
 from servicenow_mcp.capabilities.records.comparison import compare_fields
 from servicenow_mcp.capabilities.update_set import context, dependencies, deployment
+from servicenow_mcp.capabilities.update_set.comparison import compare_saved
 from servicenow_mcp.errors import ServerError
 from servicenow_mcp.mcp.tools.update_set import register_tools
 from servicenow_mcp.platform.client import ServiceNowClient
@@ -816,6 +817,54 @@ async def test_capture_compares_only_the_primary_script_include(
         assert data["related_records_excluded"] == (2 if position == "both" else 1)
         assert any("related" in warning.lower() for warning in result["warnings"])
     assert "synthetic-source" not in caplog.text and "<record_update" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "current,status,changed",
+    [
+        ("line 1\r\nline 2", "verified", []),
+        ("line 1\r\nother", "mismatch", ["script"]),
+    ],
+)
+async def test_capture_does_not_report_serialized_crlf_as_changed(
+    settings: Settings, current: str, status: str, changed: list[str]
+) -> None:
+    record_id = "e" * 32
+    payload = (
+        '<record_update table="sys_script_include">'
+        '<sys_script_include action="INSERT_OR_UPDATE">'
+        f"<sys_id>{record_id}</sys_id>"
+        "<script><![CDATA[line 1\r\nline 2]]></script>"
+        "</sys_script_include></record_update>"
+    )
+    http_mock.get(f"{API}/sys_script_include/{record_id}").respond(
+        json={"result": {"sys_id": record_id, "script": current}}
+    )
+    result = await _verify(
+        settings,
+        _update(name=f"sys_script_include_{record_id}", payload=payload),
+        target={"sys_id": LOCAL, "table": "sys_script_include", "record_id": record_id},
+    )
+    assert result["data"]["capture_status"] == status
+    assert result["data"]["changed"] == changed
+    saved = compare_saved(
+        "sys_script_include",
+        record_id,
+        "INSERT_OR_UPDATE",
+        payload,
+        ["script"],
+        {"sys_id": record_id, "script": current},
+        [
+            DictionaryField(
+                name="script",
+                internal_type="script",
+                attributes="",
+                inherited_from=None,
+            )
+        ],
+        deleted=False,
+    )
+    assert (saved["capture_status"], saved["changed"]) == (status, changed)
 
 
 @pytest.mark.parametrize(

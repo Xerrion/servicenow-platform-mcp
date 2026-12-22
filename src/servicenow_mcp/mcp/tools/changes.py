@@ -20,6 +20,8 @@ from servicenow_mcp.capabilities.changes.models import (
     CatalogCommand,
     RecordCommand,
     RecordPreviewFormat,
+    UpdateSetChangeAction,
+    UpdateSetCommand,
 )
 from servicenow_mcp.capabilities.contracts import CapabilityResult
 from servicenow_mcp.mcp.handlers import tool_handler
@@ -198,6 +200,38 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
                 ),
             )
 
+    if "update_set" in coordinator.families:
+
+        @mcp.tool(annotations=PREVIEW_ANNOTATIONS)
+        @describe_tool_parameters(
+            {
+                "action": (
+                    "retrieve copies one completed set from an approved source to this instance. "
+                    "preview_import starts the platform preview of one imported set. "
+                    "commit applies one previewed set that has no unresolved problems."
+                ),
+                "sys_id": (
+                    "For retrieve, supply the sys_update_set sys_id on the source instance. "
+                    "Otherwise, supply the sys_remote_update_set sys_id on this instance."
+                ),
+                "source_id": "For retrieve only, supply the sys_update_set_source sys_id on this instance.",
+            }
+        )
+        @tool_handler
+        async def update_set_preview(
+            action: UpdateSetChangeAction,
+            sys_id: str,
+            source_id: str | None = None,
+        ) -> CapabilityResult:
+            """Check one update set transport step without starting it. Review the result and pass its preview_token to apply_change.
+
+            Use a separate preview and token for each step. apply_change starts one asynchronous job and returns job.id.
+            Wait until the job ends before the next step. The job state does not verify content.
+            """
+            return await coordinator.preview(
+                UpdateSetCommand(action=action, sys_id=sys_id, source_id=source_id)
+            )
+
     @mcp.tool(annotations=APPLY_ANNOTATIONS)
     @describe_tool_parameters(
         {
@@ -206,5 +240,5 @@ def register_tools(mcp: MCPServer, coordinator: ChangeCoordinator) -> None:
     )
     @tool_handler
     async def apply_change(preview_token: str) -> CapabilityResult:
-        """Apply a reviewed record, attachment, or catalog change using its preview_token. Tokens expire after 300 seconds and are single-use, including after failure."""
+        """Apply a reviewed record, attachment, catalog, or update set change using its preview_token. Tokens expire after 300 seconds and are single-use, including after failure."""
         return await coordinator.apply(preview_token)

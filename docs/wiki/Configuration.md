@@ -82,6 +82,16 @@ ServiceNow.
 - `SENTRY_DSN`: enables optional error reporting when set. `SENTRY_ENVIRONMENT`
   labels those reports and defaults to `SERVICENOW_ENV`. See [Telemetry](Telemetry.md).
 
+## Update set transport
+
+`UPDATE_SET_ALLOWED_SOURCES` is a JSON object that maps each approved target
+origin to its approved `sys_update_set_source` sys_ids. The default is `{}`,
+which blocks transport.
+
+```text
+UPDATE_SET_ALLOWED_SOURCES={"https://target.service-now.com":["00000000000000000000000000000000"]}
+```
+
 ## REST API access policies
 
 A successful browser sign-in does not guarantee API access. If a read returns

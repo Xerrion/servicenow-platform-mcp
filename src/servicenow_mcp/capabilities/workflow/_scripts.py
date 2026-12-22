@@ -1,19 +1,10 @@
-"""Byte budgets and class-name candidates for workflow script text."""
+"""Byte budgets for workflow script text."""
 
-import re
 from dataclasses import dataclass
 from typing import Final
 
 MAX_SCRIPT_BYTES: Final[int] = 32 * 1024
 MAX_TOTAL_SCRIPT_BYTES: Final[int] = 128 * 1024
-_NEW_CLASS: Final[re.Pattern[str]] = re.compile(
-    r"\bnew\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\("
-)
-
-
-def class_candidates(script: str) -> list[str]:
-    """Return distinct names from literal `new Name(` expressions, sorted."""
-    return sorted(set(_NEW_CLASS.findall(script)))
 
 
 @dataclass

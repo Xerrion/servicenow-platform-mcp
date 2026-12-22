@@ -37,26 +37,32 @@ def register_tools(
     )
     @describe_tool_parameters(
         {
-            "action": "Choose list, get, download, or download_by_name.",
-            "sys_id": "Attachment sys_id for get or download.",
+            "action": "Choose list, get, download, download_by_name, or extract_text (PDF only).",
+            "sys_id": "Attachment sys_id for get, download, or extract_text.",
             "table": "Parent table for list or download_by_name.",
             "table_sys_id": "Parent record sys_id for list or download_by_name.",
             "file_name": "Exact attachment name for download_by_name.",
+            "pages": (
+                "For extract_text only: unique page numbers in ascending order, starting at 1. "
+                "The first and last page must be within one range of 20 pages. Omit for pages 1 to 10."
+            ),
         }
     )
     @tool_handler
     async def attachment(
-        action: Literal["list", "get", "download", "download_by_name"],
+        action: Literal["list", "get", "download", "download_by_name", "extract_text"],
         sys_id: str | None = None,
         table: str | None = None,
         table_sys_id: str | None = None,
         file_name: str | None = None,
+        pages: list[int] | None = None,
     ) -> CapabilityResult:
-        """List a record's attachments or read one by ID or by record and file name. Use attachment_preview to prepare changes."""
+        """List a record's attachments or read one by ID or by record and file name. Use extract_text to read the text of a PDF per page without OCR. Use attachment_preview to prepare changes."""
         return await capability.attachment(
             action=action,
             sys_id=sys_id,
             table=table,
             table_sys_id=table_sys_id,
             file_name=file_name,
+            pages=pages,
         )

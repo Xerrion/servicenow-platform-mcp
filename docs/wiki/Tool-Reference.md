@@ -260,6 +260,74 @@ snapshot does not establish when a change was captured.
 `limit` (default 20) and `offset` (default 0) apply to each listed section.
 Check `warnings` and `truncation` before drawing conclusions from a page.
 
+`dependencies` takes a local set `sys_id` and returns direct edges from the
+page's Customer Updates: dictionary references and `new Name(...)` Script
+Include candidates. It is not recursive. `resolution` describes this source
+instance, never the target. If `complete` is false, edges can be missing; see
+`gaps` and `truncation`. If `set_index.complete` is false, an edge that is not
+`in_set` can still point into the set. Script names match only in the source
+record's scope or with an explicit `global.` prefix. Static calls without
+`new`, `extendsObject`, and `GlideAjax` targets are not resolved.
+
+`verify_deployment` runs on the target after the last commit. Supply
+`remote_ids` in commit order and list every record of the release in
+`expected`: `{table, sys_id, fields}` from `record_fingerprint` on the source,
+or `{table, sys_id, action: "DELETE"}`. The last set that contains a record
+supplies its final version. `order_status` uses only `commit_date`: a decrease
+is a `mismatch`; equal or missing dates are `unverified`. `verdict` is
+`verified` only if every set, problem list, object, and direct dependency was
+read completely and agrees. A record in the sets that is not in `expected` is a
+`mismatch`. An expected deletion needs a captured DELETE; because a hidden
+record looks like a deleted one, it is at best `unverified`. Records with
+several primary entries in one payload, such as flows, stay `unverified`. Reads
+are separate requests, not a snapshot. Nothing is rolled back.
+
+`job_status` takes the job id returned by `apply_change` after an
+`update_set_preview`.
+
+### `record_version`
+
+`history` lists the stored versions of one configuration record on this
+instance, newest first. `diff` compares two version ids from `history`;
+`version_a` is the older one. Without `field`, `diff` returns only the names of
+added, removed, and changed fields. With a script `field`, it adds a unified
+diff (cut at 32 KiB) and heuristic lists of added and removed method names.
+Masked and structured fields appear in `unverified`.
+
+`sys_recorded_at` is an opaque ordering counter, not a time.
+`sys_created_on` is when the version row was stored; `object_updated_on` is the
+date inside the stored record. A version does not prove a production commit,
+and an empty list does not prove that no version exists: administrators can
+suppress versions per table. `since` filters `sys_created_on` and is required
+if the date policy covers `sys_update_version`. `limit` (default 10) and
+`offset` apply to `history` only.
+
+```json
+{
+  "action": "history",
+  "table": "sys_script_include",
+  "sys_id": "00000000000000000000000000000000"
+}
+```
+
+### `atf`
+
+Read Automated Test Framework definitions and results. The tool does not start
+tests. `list_tests` lists definitions. `inspect_test` takes a `sys_atf_test` id
+and returns the ordered steps; step input values are not returned. `get_result`
+and `get_step_results` take a `sys_atf_test_result` id. To find executions,
+query `sys_atf_test_result` with `test=<test>`. ServiceNow deletes results
+after 30 days by default. `state` is the stored status; treat only
+`outcome: passed` as success. `outcome_reason` explains any other verdict:
+
+| `outcome_reason`          | Meaning                                                              |
+| ------------------------- | -------------------------------------------------------------------- |
+| `STEP_FAILED`             | A visible step failed.                                               |
+| `FAILING_STEP_REFERENCED` | The run points to a failing step.                                    |
+| `STEP_NOT_PASSED`         | A step is running, skipped, ignored, or similar.                     |
+| `STEPS_INCOMPLETE`        | Steps are hidden, unreadable, uncounted, absent, or more than 1,000. |
+| `STATE_NOT_CONCLUSIVE`    | The stored status itself is not mapped.                              |
+
 ### `resolve_choice`
 
 Look up a choice field's stored value. Provide `table`, `field`, and its exact
@@ -278,6 +346,18 @@ Arguments for `resolve_choice`:
 Use `list` for a record's attachments. Provide `table` and `table_sys_id`.
 Use `get` or `download` with an attachment `sys_id`. Use `download_by_name`
 with the parent record and exact `file_name`.
+
+Use `extract_text` with an attachment `sys_id` to read the text of a PDF. The server needs the
+Poppler program `pdftotext` on its `PATH`; it is not installed automatically. Without `pages`, the
+tool reads pages 1 to 10. Give `pages` as unique, ascending page numbers starting at 1; the first and
+last page must be within one range of 20 pages. `truncation.next_page` shows where to continue; more
+pages might not exist. `pages_without_text` lists blank, image-only, or unreadable pages. The tool
+does not perform OCR. The file limit is 10 MiB, the text limit is 1 MiB, and the time limit is 10
+seconds. On `PDF_EXTRACTION_FAILED`, read `error.outcome.reason`.
+
+```json
+{ "action": "extract_text", "sys_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "pages": [2] }
+```
 
 ### `analysis`
 
@@ -467,6 +547,25 @@ Prepare catalog requests with `order_now`, `add_to_cart`, `cart_submit`,
 `submit_guide`. Cart and wishlist actions are `add_to_wishlist`,
 `cart_item_update`, `cart_item_delete`, and `cart_empty`. Required IDs and
 variables depend on the action. Read the item or cart before preparing a change.
+
+### `update_set_preview`
+
+Transport one standalone set between instances. This tool is in the
+`update_set_write` group, which no preset includes. The steps are `retrieve`
+(with the source set `sys_id` and `source_id`), `preview_import`, and `commit`
+(both with the imported set `sys_id`). Each step needs its own preview and
+`apply_change`. Wait until `job_status` is terminal, then check the set.
+`retrieve` does not return the imported set id; use `imported_set_check` in the
+result. The instance property `glide.update_set.auto_preview` can start a
+preview after retrieval.
+
+`commit` needs state `previewed`, an unchanged revision, and no unresolved or
+unreadable preview problem. It never forces a commit. Sets in a batch are
+refused. Export and import of XML files are not supported: no REST API exists
+for them. The target needs an approved source (see
+[Configuration](Configuration.md#update-set-transport)) and the
+`sn_cicd.sys_ci_automation` role. After `UNKNOWN_OUTCOME`, check the platform
+state first; never repeat the step without that check.
 
 ### `apply_change`
 

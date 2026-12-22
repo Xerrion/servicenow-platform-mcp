@@ -9,6 +9,7 @@ from servicenow_mcp.platform._client_cmdb import CmdbApiClient
 from servicenow_mcp.platform._client_code_search import CodeSearchApiClient
 from servicenow_mcp.platform._client_flow import FlowDesignerApiClient
 from servicenow_mcp.platform._client_table import TableApiClient
+from servicenow_mcp.platform._client_update_set import UpdateSetApiClient
 
 if TYPE_CHECKING:
     import httpx2
@@ -24,6 +25,7 @@ class ServiceNowClient(
     CodeSearchApiClient,
     ServiceCatalogApiClient,
     FlowDesignerApiClient,
+    UpdateSetApiClient,
 ):
     """Expose the ServiceNow REST API families through one client."""
 

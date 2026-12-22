@@ -36,6 +36,7 @@ _COMPARABLE_TYPES = UNAMBIGUOUS_SCRIPT_TYPES | {
     "url",
     "xml",
 }
+_FIELD_NAME = re.compile(r"[a-z0-9_]+")
 _AUDIT_VALUES = frozenset({"newvalue", "oldvalue", "new_value", "old_value"})
 
 
@@ -122,6 +123,79 @@ def compare_saved(
     return _with_related(result, excluded)
 
 
+def script_names(definitions: list[DictionaryField]) -> list[str]:
+    return [
+        field.name for field in definitions if classify_script_field(field) is not None
+    ]
+
+
+def compare_deployed(
+    table: str,
+    captured: dict[str, str] | None,
+    live: dict[str, Any] | None,
+    expected: ExpectedFingerprint,
+    definitions: list[DictionaryField],
+    *,
+    carriage_returns: bool,
+) -> dict[str, list[str]]:
+    """Return field names by finding; an absent side adds no finding of its own.
+
+    Script fields outside the expected selection are compared between the capture
+    and the target, so an unselected old script cannot pass unnoticed.
+    """
+    known = {field.name: field.internal_type for field in definitions} | {
+        "sys_id": "string"
+    }
+    findings: dict[str, list[str]] = {}
+    unverified: list[str] = []
+    if live is not None:
+        selected = {name: known.get(name, "") for name in expected.fields}
+        found = compare_fields(_masked(table, live, [*selected]), selected, expected)
+        findings["live_differs"] = found["changed"]
+        unverified += found["unverified"]
+    if captured is not None:
+        selected, projection = _selection(table, [*expected.fields], known)
+        differs, unknown = _captured_changes(
+            _masked(table, captured, projection), selected, expected, carriage_returns
+        )
+        findings["captured_differs"] = differs
+        unverified += unknown
+    if captured is not None and live is not None:
+        others = [
+            name for name in script_names(definitions) if name not in expected.fields
+        ]
+        unverified += [name for name in others if not _FIELD_NAME.fullmatch(name)]
+        others = [name for name in others if _FIELD_NAME.fullmatch(name)]
+        selected, projection = _selection(table, others, known)
+        current = compare_fields(_masked(table, live, projection), selected, None)
+        differs, unknown = _captured_changes(
+            _masked(table, captured, projection),
+            {name: selected[name] for name in current["fields"]},
+            ExpectedFingerprint(table=table, sys_id="", fields=current["fields"]),
+            carriage_returns,
+        )
+        findings["live_drifted"] = differs
+        unverified += current["unverified"] + unknown
+    findings["fields_unverified"] = list(dict.fromkeys(unverified))
+    return {code: names for code, names in findings.items() if names}
+
+
+def _captured_changes(
+    record: dict[str, Any],
+    selected: dict[str, str],
+    expected: ExpectedFingerprint,
+    carriage_returns: bool,
+) -> tuple[list[str], list[str]]:
+    found = compare_fields(record, selected, expected)
+    changed: list[str] = [*found["changed"]]
+    if changed and carriage_returns:
+        # XML parsing turns a serialized CRLF into LF; that is not a content change.
+        restored = {name: record[name].replace("\n", "\r\n") for name in changed}
+        types = {name: selected[name] for name in changed}
+        changed = [*compare_fields(restored, types, expected)["changed"]]
+    return changed, [*found["unverified"]]
+
+
 async def compare_update(
     client: ServiceNowClient,
     dictionary: DictionaryRegistry,
@@ -156,12 +230,8 @@ async def _compare_record(
         return _unverified(fields, "The target dictionary was unavailable.")
 
     if fields is None:
-        fields = [
-            field.name
-            for field in definitions
-            if classify_script_field(field) is not None
-        ]
-        if any(not re.fullmatch(r"[a-z0-9_]+", name) for name in fields):
+        fields = script_names(definitions)
+        if any(not _FIELD_NAME.fullmatch(name) for name in fields):
             return _unverified(
                 None, "The script field projection could not be verified."
             )

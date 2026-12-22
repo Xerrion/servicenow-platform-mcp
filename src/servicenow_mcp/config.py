@@ -14,6 +14,30 @@ _DEFAULT_DATE_FILTER_REQUIRED_TABLES = (
 )
 
 
+def _https_origin(value: str, name: str) -> str:
+    """Return an HTTPS origin without a trailing slash, or reject the value."""
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError:
+        raise ValueError("Invalid ServiceNow HTTPS origin") from None
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.password is not None
+        or url.path not in {"", "/"}
+        or url.query
+        or url.fragment
+        or any(char.isspace() for char in value)
+        or (port is not None and port == 0)
+    ):
+        raise ValueError(
+            f"{name} must be an https:// origin without credentials, path or query"
+        )
+    return value.rstrip("/")
+
+
 class Settings(BaseSettings):
     """ServiceNow MCP server configuration loaded from environment variables."""
 
@@ -32,6 +56,7 @@ class Settings(BaseSettings):
     date_filter_required_tables: str = _DEFAULT_DATE_FILTER_REQUIRED_TABLES
     httpx_timeout_seconds: float = 30.0
     metadata_cache_ttl_seconds: int = 300
+    update_set_allowed_sources: dict[str, list[str]] = {}
 
     sentry_dsn: str = ""
     sentry_environment: str = ""
@@ -48,26 +73,25 @@ class Settings(BaseSettings):
     @classmethod
     def strip_trailing_slash(cls, v: str) -> str:
         """Strip trailing slash and validate HTTPS scheme."""
-        try:
-            url = urlsplit(v)
-            port = url.port
-        except ValueError:
-            raise ValueError("Invalid ServiceNow HTTPS origin") from None
-        if (
-            url.scheme != "https"
-            or not url.hostname
-            or url.username is not None
-            or url.password is not None
-            or url.path not in {"", "/"}
-            or url.query
-            or url.fragment
-            or any(char.isspace() for char in v)
-            or (port is not None and port == 0)
-        ):
-            raise ValueError(
-                "servicenow_instance_url must be an https:// origin without credentials, path or query"
-            )
-        return v.rstrip("/")
+        return _https_origin(v, "servicenow_instance_url")
+
+    @field_validator("update_set_allowed_sources")
+    @classmethod
+    def validate_update_set_sources(
+        cls, v: dict[str, list[str]]
+    ) -> dict[str, list[str]]:
+        """Require exact target origins and sys_update_set_source sys_ids."""
+        approved: dict[str, list[str]] = {}
+        for target, sources in v.items():
+            origin = _https_origin(target, "Each update_set_allowed_sources key")
+            if origin in approved:
+                raise ValueError("update_set_allowed_sources repeats a target origin")
+            if not all(re.fullmatch(r"[0-9a-f]{32}", source) for source in sources):
+                raise ValueError(
+                    "update_set_allowed_sources values must be lists of sys_update_set_source sys_ids"
+                )
+            approved[origin] = sources
+        return approved
 
     @model_validator(mode="after")
     def validate_auth_credentials(self) -> Settings:

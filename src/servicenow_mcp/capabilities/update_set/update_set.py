@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
+from servicenow_mcp.capabilities._table_read import Reader
 from servicenow_mcp.capabilities.contracts import (
     CapabilityError,
     CapabilityResult,
@@ -14,6 +15,14 @@ from servicenow_mcp.capabilities.contracts import (
 )
 from servicenow_mcp.capabilities.update_set import context
 from servicenow_mcp.capabilities.update_set.comparison import compare_update
+from servicenow_mcp.capabilities.update_set.dependencies import direct_edges
+from servicenow_mcp.capabilities.update_set.deployment import (
+    ExpectedObject,
+    validate_release,
+    verify_deployment,
+)
+from servicenow_mcp.capabilities.update_set.xml import OBJECT_NAME
+from servicenow_mcp.capabilities.update_set_transport.job import job_status
 from servicenow_mcp.errors import ServerError, ServiceNowMCPError
 from servicenow_mcp.platform.client import ServiceNowClient, ServiceNowClientProvider
 from servicenow_mcp.platform.metadata._dictionary import DictionaryRegistry
@@ -35,7 +44,7 @@ _REMOTE_FIELDS = ("sys_id", "name", "state", "sys_created_on", "sys_updated_on")
 _UPDATE_FIELDS = ("sys_id", "name", "action", "target_name", "sys_updated_on")
 _IMPORTED = {"transport_status", "preview_problems"}
 _COMPARISONS = {"compare", "verify_capture"}
-_OBJECT_NAME = re.compile(r"([a-z0-9_]+)_([0-9a-f]{32})")
+_UNPAGED = {"current", "job_status", "verify_deployment"}
 
 
 def _validate(
@@ -47,7 +56,7 @@ def _validate(
     limit: int,
     offset: int,
 ) -> None:
-    if action not in {"list", "inspect", *_IMPORTED, *_COMPARISONS}:
+    if action not in {"list", "inspect", "dependencies", *_IMPORTED, *_COMPARISONS}:
         raise CapabilityError("Unknown update set action.")
     if limit < 1 or offset < 0:
         raise CapabilityError("limit must be positive and offset must not be negative.")
@@ -394,7 +403,7 @@ class _Read:
         self, row: dict[str, Any], fields: list[str] | None
     ) -> dict[str, Any]:
         name = row.get("name")
-        match = _OBJECT_NAME.fullmatch(name) if isinstance(name, str) else None
+        match = OBJECT_NAME.fullmatch(name) if isinstance(name, str) else None
         action = row.get("action")
         payload = row.get("payload")
         if (
@@ -449,16 +458,36 @@ class UpdateSetCapability:
         fields: list[str] | None = None,
         limit: int | None = None,
         offset: int | None = None,
+        remote_ids: list[str] | None = None,
+        expected: list[ExpectedObject] | None = None,
     ) -> CapabilityResult:
-        if action == "current":
+        if action != "verify_deployment" and (
+            remote_ids is not None or expected is not None
+        ):
+            raise CapabilityError(
+                "Only verify_deployment accepts remote_ids and expected."
+            )
+        if action in _UNPAGED:
+            selectors = (table, record_id, fields)
+            if action != "job_status":
+                selectors = (sys_id, *selectors)
             if (
-                any(value is not None for value in (sys_id, table, record_id, fields))
+                any(value is not None for value in selectors)
                 or limit not in (None, 20)
                 or offset not in (None, 0)
             ):
                 raise CapabilityError(
-                    "current does not accept selectors or pagination."
+                    f"{action} does not accept these selectors or pagination."
                 )
+            if action == "job_status":
+                if not sys_id:
+                    raise CapabilityError(
+                        "Missing required arguments: sys_id.",
+                        missing_arguments=["sys_id"],
+                    )
+                return await job_status(self.clients, sys_id)
+            if action == "verify_deployment":
+                return await self._verify_deployment(remote_ids, expected)
             async with self.clients() as client:
                 return result(await context.current_context(client))
 
@@ -482,6 +511,17 @@ class UpdateSetCapability:
                         )
                     elif action == "compare":
                         await read.compare(data, sys_id, fields)
+                    elif action == "dependencies":
+                        reader = Reader(
+                            client,
+                            self.dictionary,
+                            self.settings,
+                            limit,
+                            offset,
+                            warnings=read.warnings,
+                            truncation=read.truncation,
+                        )
+                        data.update(await direct_edges(reader, self.clients, sys_id))
                     else:
                         await read.inspect(data, sys_id, action)
             except CapabilityError:
@@ -493,4 +533,17 @@ class UpdateSetCapability:
             pagination={"limit": limit, "offset": offset},
             warnings=read.warnings or None,
             truncation=read.truncation or None,
+        )
+
+    async def _verify_deployment(
+        self, remote_ids: list[str] | None, expected: list[ExpectedObject] | None
+    ) -> CapabilityResult:
+        sets, objects = validate_release(remote_ids, expected)
+        async with self.clients() as client:
+            read = Reader(
+                client, self.dictionary, self.settings, self.settings.max_row_limit, 0
+            )
+            data = await verify_deployment(read, self.clients, sets, objects)
+        return result(
+            data, warnings=read.warnings or None, truncation=read.truncation or None
         )

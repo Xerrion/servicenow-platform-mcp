@@ -581,6 +581,234 @@ async def test_native_update_set_requires_group(
         assert not http_mock.calls
 
 
+@pytest.mark.parametrize("package", ["readonly", "record_version"])
+async def test_native_record_version_history(settings: Settings, package: str) -> None:
+    settings.mcp_tool_package = package
+    async with _native_session(settings) as session:
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        if package == "record_version":
+            assert set(tools) == {"list_tool_packages", "record_version"}
+        annotations = tools["record_version"].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True
+        assert annotations.destructive_hint is False
+        assert annotations.idempotent_hint is True
+        assert annotations.open_world_hint is True
+        assert not http_mock.calls
+
+        tables = f"{settings.servicenow_instance_url}/api/now/table"
+        row = {
+            "sys_id": "b" * 32,
+            "name": f"sp_widget_{'a' * 32}",
+            "state": "current",
+            "source": "",
+            "source_table": "",
+            "sys_recorded_at": "2026-02-01 00:00:00",
+            "sys_created_on": "2026-02-01 00:00:00",
+        }
+        payload = (
+            '<record_update table="sp_widget"><sp_widget action="INSERT_OR_UPDATE">'
+            f"<sys_id>{'a' * 32}</sys_id><script>private-source</script>"
+            "<sys_updated_on>2026-01-01 00:00:00</sys_updated_on>"
+            "</sp_widget></record_update>"
+        )
+        dictionary = [
+            {"element": key, "internal_type.name": "string"}
+            for key in (*row, "payload")
+        ]
+        http_mock.get(f"{tables}/sys_db_object").respond(
+            json={"result": [{"super_class": ""}]}
+        )
+        http_mock.get(f"{tables}/sys_dictionary").respond(json={"result": dictionary})
+        versions = http_mock.get(f"{tables}/sys_update_version").respond(
+            json={"result": [{**row, "payload": payload}]}
+        )
+        arguments: dict[str, object] = {
+            "action": "history",
+            "table": "sp_widget",
+            "sys_id": "a" * 32,
+        }
+        if package == "record_version":
+            arguments.update(
+                dict.fromkeys(
+                    ("field", "version_a", "version_b", "limit", "offset", "since")
+                )
+            )
+        result = await session.call_tool("record_version", arguments)
+        assert not result.is_error
+        await session.validate_tool_result("record_version", result)
+        assert "private-source" not in str(result)
+        (version,) = decode_response(result)["data"]["versions"]
+        assert version["sys_id"] == "b" * 32
+        assert version["object_updated_on"] == "2026-01-01 00:00:00"
+        assert versions.call_count == 1
+        assert versions.calls.last.request.url.params["sysparm_limit"] == "10"
+        assert all(call.request.method == "GET" for call in http_mock.calls)
+
+
+async def test_native_record_version_rejects_invalid_inputs_offline(
+    settings: Settings,
+) -> None:
+    marker = "private-sensitive-value"
+    target: dict[str, object] = {"table": "sp_widget", "sys_id": "a" * 32}
+    cases: list[tuple[dict[str, object], set[str]]] = [
+        ({}, {"action", "table", "sys_id"}),
+        ({**target, "action": marker}, set()),
+        ({**target, "action": "history", "unknown": marker}, set()),
+        ({**target, "action": "history", "limit": 0}, set()),
+        ({**target, "action": "history", "offset": -1}, set()),
+        ({**target, "action": "diff", "version_a": marker}, {"version_b"}),
+    ]
+    async with _native_session(settings) as session:
+        for arguments, missing in cases:
+            failure = await session.call_tool("record_version", arguments)
+            assert failure.is_error
+            await session.validate_tool_result("record_version", failure)
+            error = decode_response(failure)["error"]
+            assert error["code"] == "INVALID_REQUEST"
+            assert set(error.get("missing_arguments", [])) == missing
+            assert marker not in str(failure)
+        assert not http_mock.calls
+
+
+@pytest.mark.parametrize("package", ["none", "core_readonly"])
+async def test_native_record_version_requires_group(
+    settings: Settings, package: str
+) -> None:
+    settings.mcp_tool_package = package
+    async with _native_session(settings) as session:
+        names = {tool.name for tool in (await session.list_tools()).tools}
+        assert "record_version" not in names
+        failure = await session.call_tool(
+            "record_version",
+            {"action": "history", "table": "sp_widget", "sys_id": "a" * 32},
+        )
+        assert failure.is_error
+        assert decode_response(failure)["error"]["code"] == "UNKNOWN_TOOL"
+        assert not http_mock.calls
+
+
+@pytest.mark.parametrize("package", ["readonly", "atf"])
+async def test_native_atf_list_tests(settings: Settings, package: str) -> None:
+    settings.mcp_tool_package = package
+    async with _native_session(settings) as session:
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        if package == "atf":
+            assert set(tools) == {"list_tool_packages", "atf"}
+        annotations = tools["atf"].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True
+        assert annotations.destructive_hint is False
+        assert not http_mock.calls
+
+        tables = f"{settings.servicenow_instance_url}/api/now/table"
+        http_mock.get(f"{tables}/sys_db_object").respond(
+            json={"result": [{"super_class": ""}]}
+        )
+        http_mock.get(f"{tables}/sys_dictionary").respond(
+            json={
+                "result": [
+                    {"element": key, "internal_type.name": "string"}
+                    for key in ("sys_id", "name", "active")
+                ]
+            }
+        )
+        route = http_mock.get(f"{tables}/sys_atf_test").respond(
+            json={
+                "result": [
+                    {"sys_id": "a" * 32, "name": "Synthetic test", "active": "true"}
+                ]
+            }
+        )
+        arguments: dict[str, object] = {"action": "list_tests"}
+        if package == "atf":
+            arguments.update(dict.fromkeys(("sys_id", "limit", "offset")))
+        result = await session.call_tool("atf", arguments)
+        assert not result.is_error
+        await session.validate_tool_result("atf", result)
+        assert decode_response(result)["data"] == {
+            "tests": [{"test": "a" * 32, "name": "Synthetic test", "active": True}]
+        }
+        assert route.call_count == 1
+        assert route.calls.last.request.url.params["sysparm_limit"] == "20"
+        assert all(call.request.method == "GET" for call in http_mock.calls)
+
+
+async def test_native_atf_rejects_invalid_inputs_offline(settings: Settings) -> None:
+    marker = "private-sensitive-value"
+    cases: list[tuple[dict[str, object], set[str]]] = [
+        ({}, {"action"}),
+        ({"action": marker}, set()),
+        ({"action": "list_tests", "unknown": marker}, set()),
+        ({"action": "list_tests", "limit": 0}, set()),
+        ({"action": "get_result"}, {"sys_id"}),
+        ({"action": "get_result", "sys_id": marker}, set()),
+    ]
+    async with _native_session(settings) as session:
+        for arguments, missing in cases:
+            failure = await session.call_tool("atf", arguments)
+            assert failure.is_error
+            await session.validate_tool_result("atf", failure)
+            error = decode_response(failure)["error"]
+            assert error["code"] == "INVALID_REQUEST"
+            assert set(error.get("missing_arguments", [])) == missing
+            assert marker not in str(failure)
+        assert not http_mock.calls
+
+
+@pytest.mark.parametrize("package", ["none", "core_readonly"])
+async def test_native_atf_requires_group(settings: Settings, package: str) -> None:
+    settings.mcp_tool_package = package
+    async with _native_session(settings) as session:
+        assert "atf" not in {tool.name for tool in (await session.list_tools()).tools}
+        failure = await session.call_tool("atf", {"action": "list_tests"})
+        assert decode_response(failure)["error"]["code"] == "UNKNOWN_TOOL"
+        assert not http_mock.calls
+
+
+async def test_native_update_set_preview_is_opt_in_and_rejects_offline(
+    settings: Settings,
+) -> None:
+    marker = "private-sensitive-value"
+    target: dict[str, object] = {"action": "commit", "sys_id": "a" * 32}
+    for package in ("full", "readonly", "none"):
+        settings.mcp_tool_package = package
+        async with _native_session(settings) as session:
+            names = {tool.name for tool in (await session.list_tools()).tools}
+            assert "update_set_preview" not in names
+            failure = await session.call_tool("update_set_preview", target)
+            assert decode_response(failure)["error"]["code"] == "UNKNOWN_TOOL"
+    settings.mcp_tool_package = "update_set_write"
+    cases: list[tuple[dict[str, object], str, set[str]]] = [
+        ({}, "INVALID_REQUEST", {"action", "sys_id"}),
+        ({**target, "action": "retrieve"}, "INVALID_REQUEST", {"source_id"}),
+        ({**target, "action": "export"}, "INVALID_REQUEST", set()),
+        ({**target, "force_commit": marker}, "INVALID_REQUEST", set()),
+        ({**target, "sys_id": marker}, "INVALID_REQUEST", set()),
+        ({**target, "source_id": None}, "TARGET_NOT_ALLOWED", set()),
+    ]
+    async with _native_session(settings) as session:
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        assert set(tools) == {
+            "list_tool_packages",
+            "update_set_preview",
+            "apply_change",
+        }
+        annotations = tools["update_set_preview"].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is False
+        assert annotations.destructive_hint is False
+        for arguments, code, missing in cases:
+            failure = await session.call_tool("update_set_preview", arguments)
+            assert failure.is_error
+            await session.validate_tool_result("update_set_preview", failure)
+            error = decode_response(failure)["error"]
+            assert error["code"] == code
+            assert set(error.get("missing_arguments", [])) == missing
+            assert marker not in str(failure)
+    assert not http_mock.calls
+
+
 async def test_native_record_preview_formats_and_masking(settings: Settings) -> None:
     settings.mcp_tool_package = "record_write"
     async with _native_session(settings) as session:

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Final
 
+from servicenow_mcp.capabilities._script_names import class_candidates
 from servicenow_mcp.capabilities._table_read import (
     MAX_CANDIDATES,
     flag,
@@ -12,7 +13,7 @@ from servicenow_mcp.capabilities._table_read import (
     text,
 )
 from servicenow_mcp.capabilities.contracts import CapabilityError
-from servicenow_mcp.capabilities.workflow._scripts import ScriptBudget, class_candidates
+from servicenow_mcp.capabilities.workflow._scripts import ScriptBudget
 from servicenow_mcp.capabilities.workflow._transitions import ACTIVITY, transitions
 from servicenow_mcp.platform.metadata._dictionary_classification import (
     UNAMBIGUOUS_SCRIPT_TYPES,

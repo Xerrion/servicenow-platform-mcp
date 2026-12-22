@@ -18,6 +18,7 @@ from servicenow_mcp.validation import validate_identifier, validate_sys_id
 
 MAX_DIFF_CONTEXT_LINES = 10
 RecordPreviewFormat = Literal["full", "unified_diff"]
+UpdateSetChangeAction = Literal["retrieve", "preview_import", "commit"]
 
 
 class Command(BaseModel):
@@ -233,8 +234,31 @@ class CatalogCommand(Command):
         return self
 
 
+class UpdateSetCommand(Command):
+    family: Literal["update_set"] = "update_set"
+    action: UpdateSetChangeAction
+    sys_id: str
+    source_id: str | None = None
+
+    @model_validator(mode="after")
+    def check_action(self) -> Self:
+        if self.action == "retrieve":
+            if self.source_id is None:
+                raise CapabilityError(
+                    "retrieve requires source_id.", missing_arguments=["source_id"]
+                )
+        elif self.source_id is not None:
+            raise CapabilityError("Only retrieve accepts source_id.")
+        for name, value in (("sys_id", self.sys_id), ("source_id", self.source_id)):
+            if value is not None and not re.fullmatch(r"[0-9a-f]{32}", value):
+                raise CapabilityError(
+                    f"{name} must contain 32 lowercase hexadecimal characters."
+                )
+        return self
+
+
 ChangeCommand = Annotated[
-    RecordCommand | AttachmentCommand | CatalogCommand,
+    RecordCommand | AttachmentCommand | CatalogCommand | UpdateSetCommand,
     Field(discriminator="family"),
 ]
 
@@ -256,7 +280,7 @@ class StagedChange(Command):
 
 
 class ChangePreview(BaseModel):
-    family: Literal["records", "attachments", "catalog"]
+    family: Literal["records", "attachments", "catalog", "update_set"]
     action: str
     preview_token: str
     expires_in_seconds: int

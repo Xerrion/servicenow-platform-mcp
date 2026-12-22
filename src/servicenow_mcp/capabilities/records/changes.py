@@ -1,7 +1,5 @@
 """Record change previews, dictionary checks, and one-request execution."""
 
-from difflib import unified_diff
-from io import StringIO
 from typing import TYPE_CHECKING, Any
 
 import httpx2
@@ -14,6 +12,7 @@ from servicenow_mcp.capabilities.records._record_helpers import (
     _check_mandatory_fields,
 )
 from servicenow_mcp.capabilities.records.comparison import stored_value
+from servicenow_mcp.capabilities.records.text_diff import text_diff
 from servicenow_mcp.capabilities.update_set import capture, context
 from servicenow_mcp.errors import NotFoundError, ServiceNowMCPError
 from servicenow_mcp.policy import (
@@ -84,38 +83,6 @@ async def validate_metadata(
     return fields
 
 
-_MAX_DIFF_BYTES = 32 * 1024
-
-
-def _unified_diff(name: str, old: str, new: str, context: int) -> dict[str, Any]:
-    if old == new:
-        return {"format": "unified_diff", "diff": "", "truncated": False}
-    # Split on LF only: preserve CRLF and literal Unicode separators in scripts.
-    lines = unified_diff(
-        StringIO(old).readlines(),
-        StringIO(new).readlines(),
-        fromfile=f"a/{name}",
-        tofile=f"b/{name}",
-        n=context,
-    )
-    remaining = _MAX_DIFF_BYTES
-    parts = []
-    truncated = False
-    for line in lines:
-        if len(line) > remaining:
-            truncated = True
-            break
-        if not line.endswith("\n"):
-            line += "\n\\ No newline at end of file\n"
-        size = len(line.encode("utf-8"))
-        if size > remaining:
-            truncated = True
-            break
-        parts.append(line)
-        remaining -= size
-    return {"format": "unified_diff", "diff": "".join(parts), "truncated": truncated}
-
-
 def _preview_diff(command: RecordCommand, current: dict[str, Any]) -> dict[str, Any]:
     submitted = command.data or {}
     entries = _build_update_diff(submitted, current)
@@ -138,7 +105,7 @@ def _preview_diff(command: RecordCommand, current: dict[str, Any]) -> dict[str, 
             and isinstance(entry.old, str)
             and isinstance(entry.new, str)
         ):
-            diff[name] = _unified_diff(name, entry.old, entry.new, context)
+            diff[name] = text_diff(name, entry.old, entry.new, context)
         else:
             diff[name] = mask_sensitive_fields(entry.to_payload())
     return diff

@@ -14,7 +14,7 @@ from mcp.server import MCPServer
 from pydantic import SecretStr
 
 from servicenow_mcp.auth import AccessToken, OAuthPKCEProvider, _RefreshRejected
-from servicenow_mcp.capabilities.changes.models import RecordCommand
+from servicenow_mcp.capabilities.changes.models import RecordCommand, UpdateSetCommand
 from servicenow_mcp.capabilities.contracts import CapabilityError
 from servicenow_mcp.errors import AuthError
 from servicenow_mcp.platform.metadata._dictionary import (
@@ -80,10 +80,26 @@ def fixture_routes():
     return state
 
 
-async def test_disabled_change_family_rejects_before_network(settings: Settings):
+@pytest.mark.parametrize(
+    ("families", "command"),
+    [
+        (
+            set(),
+            RecordCommand(action="create", table="incident", data={"active": False}),
+        ),
+        (
+            {"records", "attachments", "catalog"},
+            UpdateSetCommand(action="commit", sys_id=SYS_ID),
+        ),
+    ],
+    ids=["records", "update-set"],
+)
+async def test_disabled_change_family_rejects_before_network(
+    settings: Settings, families, command
+):
+    settings.update_set_allowed_sources = {BASE: [ITEM]}
     _, coordinator, _ = tools_for(settings)
-    coordinator.families = frozenset()
-    command = RecordCommand(action="create", table="incident", data={"active": False})
+    coordinator.families = frozenset(families)
 
     with pytest.raises(CapabilityError) as failure:
         await coordinator.preview(command)

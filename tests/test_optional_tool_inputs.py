@@ -34,6 +34,8 @@ REQUIRED = {
     "record_fingerprint": ["table", "sys_id", "fields"],
     "update_set": ["action"],
     "workflow": ["action"],
+    "record_version": ["action", "table", "sys_id"],
+    "atf": ["action"],
     "attachment": ["action"],
     "attachment_preview": ["action"],
     "investigate": ["action"],

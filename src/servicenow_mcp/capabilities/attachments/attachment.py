@@ -1,17 +1,14 @@
 """Unified ``attachment`` read action-dispatching tool.
 
-Folds the four current read tools (``attachment_list`` / ``attachment_get`` /
-``attachment_download`` / ``attachment_download_by_name``) into one
-action-dispatching surface:
-
-* ``attachment(action, ...)`` — dispatches on ``action``: list / get / download
-  / download_by_name.
+``attachment(action, ...)`` dispatches on ``action``: list / get / download /
+download_by_name / extract_text.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 
+from servicenow_mcp.capabilities.attachments import pdf_text
 from servicenow_mcp.capabilities.attachments.common import (
     build_attachment_download_payload,
     ensure_attachment_size_value_within_limit,
@@ -26,7 +23,11 @@ from servicenow_mcp.errors import NotFoundError
 from servicenow_mcp.platform.client import ServiceNowClient, ServiceNowClientProvider
 from servicenow_mcp.policy import check_table_access, mask_sensitive_fields
 from servicenow_mcp.query_builder import ServiceNowQuery
-from servicenow_mcp.validation import validate_identifier, validate_sys_id
+from servicenow_mcp.validation import (
+    resolve_ref_value,
+    validate_identifier,
+    validate_sys_id,
+)
 
 if TYPE_CHECKING:
     from servicenow_mcp.auth import OAuthPKCEProvider
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
 
 
 _VALID_READ_ACTIONS: Final[frozenset[str]] = frozenset(
-    {"list", "get", "download", "download_by_name"}
+    {"list", "get", "download", "download_by_name", "extract_text"}
 )
 
 
@@ -59,12 +60,15 @@ def _validate_read_args(
     table: str,
     table_sys_id: str,
     file_name: str,
+    pages: list[int] | None,
 ) -> None:
-    """Reject an invalid action or missing required input."""
+    """Reject an invalid action, missing required input, or invalid pages."""
     if action not in _VALID_READ_ACTIONS:
         return _err(
             f"Unknown action {action!r}. Valid actions: {sorted(_VALID_READ_ACTIONS)}.",
         )
+    if pages is not None and action != "extract_text":
+        return _err("pages is valid only for action='extract_text'.")
 
     if action == "list":
         if not table:
@@ -82,6 +86,18 @@ def _validate_read_args(
         if not sys_id:
             return _err("sys_id is required for action='download'.")
         return None
+
+    if action == "extract_text":
+        if not sys_id:
+            raise CapabilityError(
+                "sys_id is required for action='extract_text'.",
+                missing_arguments=["sys_id"],
+            )
+        if table or table_sys_id or file_name:
+            return _err(
+                "action='extract_text' accepts only sys_id and pages. Use action='list' to find the sys_id."
+            )
+        return pdf_text.validate_pages(pages)
 
     # download_by_name
     if not table:
@@ -126,6 +142,7 @@ async def _dispatch_read_action(
     table: str,
     table_sys_id: str,
     file_name: str,
+    pages: list[int] | None,
 ) -> CapabilityResult:
     """Dispatch a validated read-side action to its ``_run_*`` helper."""
     if action == "list":
@@ -134,6 +151,8 @@ async def _dispatch_read_action(
         return await _run_get(client, sys_id)
     if action == "download":
         return await _run_download(client, sys_id)
+    if action == "extract_text":
+        return await _run_extract_text(client, sys_id, pages)
     # download_by_name - implicit final branch matches _validate_read_args.
     return await _run_download_by_name(client, table, table_sys_id, file_name)
 
@@ -170,23 +189,48 @@ async def _run_get(client: ServiceNowClient, sys_id: str) -> CapabilityResult:
     return operation_result(data=mask_sensitive_fields(metadata))
 
 
-async def _run_download(client: ServiceNowClient, sys_id: str) -> CapabilityResult:
-    """Execute the ``download`` action: metadata-first then payload."""
-    metadata = await client.get_attachment(sys_id)
-    check_table_access(get_attachment_table_name(metadata))
+async def _fetch_content(
+    client: ServiceNowClient, sys_id: str, metadata: dict[str, Any]
+) -> bytes:
+    """Download content, enforcing the size limit before and after the transfer."""
     ensure_attachment_size_value_within_limit(
         get_attachment_size_bytes(metadata), operation="download"
     )
-
     content = await client.download_attachment(sys_id)
     if not isinstance(content, bytes):
         raise TypeError("Attachment download content must be bytes")
     ensure_attachment_size_within_limit(content, operation="download")
+    return content
+
+
+async def _run_download(client: ServiceNowClient, sys_id: str) -> CapabilityResult:
+    """Execute the ``download`` action: metadata-first then payload."""
+    metadata = await client.get_attachment(sys_id)
+    check_table_access(get_attachment_table_name(metadata))
+    content = await _fetch_content(client, sys_id, metadata)
 
     return operation_result(
         data=build_attachment_download_payload(
             mask_sensitive_fields(metadata), content
         ),
+    )
+
+
+async def _run_extract_text(
+    client: ServiceNowClient, sys_id: str, pages: list[int] | None
+) -> CapabilityResult:
+    """Execute the ``extract_text`` action: return PDF text per page, never the file."""
+    binary = pdf_text.find_extractor()
+    metadata = await client.get_attachment(sys_id)
+    check_table_access(get_attachment_table_name(metadata))
+    content_type = resolve_ref_value(metadata.get("content_type", ""))
+    if content_type.partition(";")[0].strip().lower() != "application/pdf":
+        pdf_text.fail("not_pdf", "The attachment content type is not application/pdf.")
+
+    content = await _fetch_content(client, sys_id, metadata)
+    data, warnings, truncation = await pdf_text.extract_text(binary, content, pages)
+    return operation_result(
+        data={"sys_id": sys_id, **data}, warnings=warnings, truncation=truncation
     )
 
 
@@ -233,14 +277,7 @@ async def _run_download_by_name(
     metadata = records[0]
     attachment_sys_id = get_attachment_sys_id(metadata)
     check_table_access(get_attachment_table_name(metadata))
-    ensure_attachment_size_value_within_limit(
-        get_attachment_size_bytes(metadata), operation="download"
-    )
-
-    content = await client.download_attachment(attachment_sys_id)
-    if not isinstance(content, bytes):
-        raise TypeError("Attachment download content must be bytes")
-    ensure_attachment_size_within_limit(content, operation="download")
+    content = await _fetch_content(client, attachment_sys_id, metadata)
 
     warnings: list[str] | None = None
     if len(records) > 1:
@@ -284,6 +321,7 @@ class AttachmentCapability:
         table: str | None = None,
         table_sys_id: str | None = None,
         file_name: str | None = None,
+        pages: list[int] | None = None,
     ) -> CapabilityResult:
         """Execute the attachment capability with native typed inputs."""
         sys_id = sys_id or ""
@@ -292,7 +330,7 @@ class AttachmentCapability:
         file_name = file_name or ""
 
         # --- 1. Argument validation (early exit) -------------------------
-        _validate_read_args(action, sys_id, table, table_sys_id, file_name)
+        _validate_read_args(action, sys_id, table, table_sys_id, file_name, pages)
 
         # --- 2. Identifier-shape + table-access validation ---------------
         _validate_read_identifier_shapes(action, sys_id, table_sys_id, table)
@@ -300,5 +338,5 @@ class AttachmentCapability:
         # --- 3. Dispatch -------------------------------------------------
         async with self.client_factory() as client:
             return await _dispatch_read_action(
-                client, action, sys_id, table, table_sys_id, file_name
+                client, action, sys_id, table, table_sys_id, file_name, pages
             )

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 def test_presets_have_complete_disjoint_write_selection() -> None:
     assert set(PACKAGE_REGISTRY) == {"full", "readonly", "core_readonly", "none"}
-    assert set(PACKAGE_REGISTRY["full"]) == TOOL_GROUPS
+    assert set(PACKAGE_REGISTRY["full"]) == TOOL_GROUPS - {"update_set_write"}
     assert set(PACKAGE_REGISTRY["readonly"]) == TOOL_GROUPS - CHANGE_GROUPS
     assert set(PACKAGE_REGISTRY["core_readonly"]) == {"query", "describe", "attachment"}
     assert PACKAGE_REGISTRY["none"] == []
@@ -63,6 +63,7 @@ async def test_each_group_exposes_only_its_own_tools(settings: Settings) -> None
             "record_write": {"record_preview"},
             "attachment_write": {"attachment_preview"},
             "service_catalog_write": {"service_catalog_preview"},
+            "update_set_write": {"update_set_preview"},
         }.get(group, {group})
         if group in CHANGE_GROUPS:
             expected.add("apply_change")

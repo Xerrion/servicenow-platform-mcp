@@ -1,42 +1,13 @@
 # Changelog
 
-## Unreleased
-
-### Removed
-
-- Remove all Flow authoring commands, planners, serializers, change adapters,
-  lifecycle effects, schema-provider execution, and temporary preview tracing.
-  Flow inspection, contract reads, trigger discovery, decoding, and existing
-  execution status remain available. `flow describe` lists only read actions.
-- Remove tests, fixtures, and guides for the deleted authoring feature. The
-  remaining test suite removes duplicate client wrappers, repeated parameter
-  combinations, and local checks mislabeled as live integration tests.
-
-### Changed
-
-- Rename the public `mutation_apply` tool to `apply_change`. Clients must use the new name.
-- Rename the `MUTATION_DISABLED` error code to `CHANGE_DISABLED`.
-
-- Consolidate endpoint and input-validation contracts while retaining OAuth,
-  credential-cache, change-token, privacy, and read-only Flow regressions.
-- Keep `flow validate` as a bounded local check of saved V2 structure. Its result
-  explicitly excludes input-type compatibility, full semantic validation, and
-  runtime behavior. Unreadable, truncated, V1, or changing definitions remain
-  incomplete.
-
-### Features
-
-- Flow canvas and contract reads preserve native arrow orders and verified
-  top-level or metadata-associated legacy handler wrappers.
-- Execution status verifies ownership of the exact compiled snapshot while
-  keeping snapshot-content and authored-version verification separate.
-
 ## [4.0.0](https://github.com/Xerrion/servicenow-platform-mcp/compare/v3.0.0...v4.0.0) (2026-12-22)
 
 
 ### ⚠ BREAKING CHANGES
 
 * rename change tool and simplify test workflow ([#225](https://github.com/Xerrion/servicenow-platform-mcp/issues/225))
+  * The `mutation_apply` tool is now `apply_change`. Clients must use the new name.
+  * The `MUTATION_DISABLED` error code is now `CHANGE_DISABLED`.
 * Python 3.12 and 3.13 are no longer supported.
 
 ### Features
@@ -44,6 +15,9 @@
 * add verified changes, investigation tools and update set transport ([#263](https://github.com/Xerrion/servicenow-platform-mcp/issues/263)) ([ea99f23](https://github.com/Xerrion/servicenow-platform-mcp/commit/ea99f23d9ab87ef7fcb04589b8712748e3120cc8))
 * extend staged Service Catalog API support ([#214](https://github.com/Xerrion/servicenow-platform-mcp/issues/214)) ([e5f4daa](https://github.com/Xerrion/servicenow-platform-mcp/commit/e5f4daa7b129f329e9444ad5572819f52c9eb16a))
 * improve MCP contracts, OAuth caching, and read-only Flow inspection ([#218](https://github.com/Xerrion/servicenow-platform-mcp/issues/218)) ([70ccd62](https://github.com/Xerrion/servicenow-platform-mcp/commit/70ccd6242abc8eb6c7c9bd35fcb34b231193d37d))
+  * Flow canvas and contract reads preserve native arrow orders and verified top-level or metadata-associated legacy handler wrappers.
+  * `flow status` verifies ownership of the exact compiled snapshot, and reports snapshot-content and authored-version verification separately.
+  * `flow validate` is a bounded local check of saved V2 structure. It does not verify input-type compatibility, full semantics, or runtime behavior. Unreadable, truncated, V1, or changing definitions remain incomplete.
 * rename change tool and simplify test workflow ([#225](https://github.com/Xerrion/servicenow-platform-mcp/issues/225)) ([b6f078e](https://github.com/Xerrion/servicenow-platform-mcp/commit/b6f078ed051b9d18f61f153b134c93ae784d2d82))
 
 

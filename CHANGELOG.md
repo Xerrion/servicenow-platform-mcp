@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.1](https://github.com/Xerrion/servicenow-platform-mcp/compare/v4.0.0...v4.0.1) (2026-12-23)
+
+
+### Documentation
+
+* fold Unreleased changelog notes into 4.0.0 ([#267](https://github.com/Xerrion/servicenow-platform-mcp/issues/267)) ([5402747](https://github.com/Xerrion/servicenow-platform-mcp/commit/54027478e5c5c452c4f823b2415003f49bcdb39b))
+
 ## [4.0.0](https://github.com/Xerrion/servicenow-platform-mcp/compare/v3.0.0...v4.0.0) (2026-12-22)
 
 
